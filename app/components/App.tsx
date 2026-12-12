@@ -214,7 +214,7 @@ function Vault() {
                 <li><strong>Seal</strong><p>Lock your pick. A live entry costs 0.001 Sepolia ETH plus network fees. Practice is free.</p></li>
                 <li><strong>Reveal</strong><p>The least-picked door with at least one pick wins. A random draw breaks ties. Winners split the pot.</p></li>
               </ol>
-              <p className="vault-dialog-note">If fewer than three players enter, the live round cancels and entrants can reclaim their entry.</p>
+              <p className="vault-dialog-note">A live round needs three players. If it is a minute from closing with fewer, house players join at random doors to make up the numbers. A round that still closes short cancels, and entrants can reclaim their entry.</p>
               <div className="vault-dialog-options" onKeyDown={moveMenuFocus}>
                 <MenuChoice main onClick={inLobby ? closeDialog : () => openPanel("menu")}>Back</MenuChoice>
               </div>
