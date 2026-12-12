@@ -17,6 +17,7 @@
  *   HOUSE_JOIN_SECS  how many seconds before the close house players join (default 60)
  *   ODDDOOR_ADDRESS  defaults to the hardhat-deploy record
  *   KEEPER_POLL_MS   default 5000
+ *   KEEPER_TICK_TIMEOUT_MS  abandon a pass that gets no answer for this long (default 120000)
  */
 import { randomInt } from "node:crypto";
 import type { Wallet } from "ethers";
@@ -32,6 +33,8 @@ const DOORS = 5;
 /** Sealed picks older than this are replaced while idle, so a join never uses a stale proof. */
 const SEAL_MAX_AGE_MS = 30 * 60_000;
 const MAX_COLLECT_TRIES = 5;
+/** A pass that gets no answer for this long is abandoned, so one hung request cannot freeze the keeper. */
+const TICK_TIMEOUT_MS = Number(process.env.KEEPER_TICK_TIMEOUT_MS ?? 120_000);
 const Status = { Open: 0n, Resolving: 1n, Settled: 2n, Cancelled: 3n };
 
 const log = (...a: unknown[]) =>
@@ -116,13 +119,14 @@ async function main() {
       const s = sealed.get(w.address)!;
       sealed.delete(w.address); // each encrypted pick is used once
       const tx = await asPlayer(w).join(s.handle, s.proof, { value: entry });
-      if (!joined.has(r)) joined.set(r, new Map());
-      joined.get(r)!.set(w.address, s.door);
-      sent.push({ w, tx });
+      sent.push({ w, tx, door: s.door });
     }
-    for (const { w, tx } of sent) {
+    for (const { w, tx, door } of sent) {
       try {
         const rc = await tx.wait();
+        // Recorded only once mined, so a retried join can never replace the door that counts.
+        if (!joined.has(r)) joined.set(r, new Map());
+        joined.get(r)!.set(w.address, door);
         log(`  house player ${w.address} joined round ${r}: ${rc!.hash}`);
       } catch (e) {
         log(
@@ -171,95 +175,116 @@ async function main() {
   };
 
   let last = "";
-  for (;;) {
-    try {
-      const r = await game.currentRound();
-      const rd = await game.getRound(r);
-      // Wall-clock, not the latest block: on an idle chain the block timestamp never advances.
-      // If we are a little early, resolve reverts with TimerRunning and we retry on the next poll.
-      const now = BigInt(Math.floor(Date.now() / 1000));
-      const state = `round ${r}: status ${rd.status}, ${rd.players} players`;
-      if (state !== last) log((last = state));
+  /** One pass over the current round. Returns true when it acted, so the next pass runs at once. */
+  const tick = async (): Promise<boolean> => {
+    const r = await game.currentRound();
+    const rd = await game.getRound(r);
+    // Wall-clock, not the latest block: on an idle chain the block timestamp never advances.
+    // If we are a little early, resolve reverts with TimerRunning and we retry on the next poll.
+    const now = BigInt(Math.floor(Date.now() / 1000));
+    const state = `round ${r}: status ${rd.status}, ${rd.players} players`;
+    if (state !== last) log((last = state));
 
-      // 1. House players: only for a round that has started and is about to close short of the minimum.
-      const closingShort =
-        rd.status === Status.Open &&
-        rd.players > 0n &&
-        rd.players < minPlayers &&
-        now < rd.closeTime &&
-        rd.closeTime - now <= HOUSE_JOIN_SECS;
-      if (closingShort && house.length) {
-        if (await addHouse(r, Number(minPlayers - rd.players))) continue;
-      }
-
-      // 2. Resolve once the timer has run out (or the round is full).
-      const due =
-        rd.players > 0n && (now >= rd.closeTime || rd.players >= maxPlayers);
-      if (rd.status === Status.Open && due) {
-        log(`resolving round ${r}`);
-        const rc = await (await game.resolve()).wait();
-        log(`  resolve ${rc!.hash}`);
-        try {
-          const h = fhevm.computeTransactionHCU(rc!);
-          if (h.globalHCU > 0)
-            log(
-              `  HCU ${h.globalHCU.toLocaleString()}, longest chain ${h.maxHCUDepth.toLocaleString()}`,
-            );
-        } catch {
-          // HCU accounting is informational only
-        }
-        const after = await game.getRound(r);
-        if (after.status === Status.Cancelled)
-          log(`  round ${r} cancelled (fewer than ${minPlayers} players)`);
-        continue;
-      }
-
-      // 3. Public decryption of the result, checked on-chain by finalizeRound.
-      if (rd.status === Status.Resolving) {
-        const [doorH, countH] = await game.resultHandles(r);
-        log(`  public decryption for round ${r}...`);
-        const dec = await fhevm.publicDecrypt([doorH, countH]); // order must match finalizeRound
-        const rc = await (
-          await game.finalizeRound(
-            dec.abiEncodedClearValues,
-            dec.decryptionProof,
-          )
-        ).wait();
-        const done = await game.getRound(r);
-        log(
-          `  finalized ${rc!.hash}: door ${Number(done.winDoor) + 1}, picked by ${done.winCount}`,
-        );
-        continue;
-      }
-
-      // 4. Collect the house players' winnings and refunds from finished rounds.
-      for (const past of [...joined.keys()]) {
-        if (past >= r) continue;
-        try {
-          if (await collect(past)) joined.delete(past);
-        } catch (e) {
-          const n = (collectTries.get(past) ?? 0) + 1;
-          collectTries.set(past, n);
-          log(
-            `  collecting round ${past} failed (${n}/${MAX_COLLECT_TRIES}): ${firstLine(e)}`,
-          );
-          if (n >= MAX_COLLECT_TRIES) {
-            joined.delete(past);
-            log(`  gave up on round ${past}: use odd:claim or odd:refund`);
-          }
-        }
-      }
-
-      // 5. While idle, keep a fresh encrypted pick ready for every house player.
-      for (const w of house) {
-        const s = sealed.get(w.address);
-        if (!s || Date.now() - s.at > SEAL_MAX_AGE_MS) await seal(w);
-      }
-    } catch (e) {
-      // Another caller may have raced us (RoundNotOpen / NotResolving); just poll again.
-      log(`  ${firstLine(e)}`);
+    // 1. House players: only for a round that has started and is about to close short of the minimum.
+    const closingShort =
+      rd.status === Status.Open &&
+      rd.players > 0n &&
+      rd.players < minPlayers &&
+      now < rd.closeTime &&
+      rd.closeTime - now <= HOUSE_JOIN_SECS;
+    if (closingShort && house.length) {
+      if (await addHouse(r, Number(minPlayers - rd.players))) return true;
     }
-    await sleep(POLL_MS);
+
+    // 2. Resolve once the timer has run out (or the round is full).
+    const due =
+      rd.players > 0n && (now >= rd.closeTime || rd.players >= maxPlayers);
+    if (rd.status === Status.Open && due) {
+      log(`resolving round ${r}`);
+      const rc = await (await game.resolve()).wait();
+      log(`  resolve ${rc!.hash}`);
+      try {
+        const h = fhevm.computeTransactionHCU(rc!);
+        if (h.globalHCU > 0)
+          log(
+            `  HCU ${h.globalHCU.toLocaleString()}, longest chain ${h.maxHCUDepth.toLocaleString()}`,
+          );
+      } catch {
+        // HCU accounting is informational only
+      }
+      const after = await game.getRound(r);
+      if (after.status === Status.Cancelled)
+        log(`  round ${r} cancelled (fewer than ${minPlayers} players)`);
+      return true;
+    }
+
+    // 3. Public decryption of the result, checked on-chain by finalizeRound.
+    if (rd.status === Status.Resolving) {
+      const [doorH, countH] = await game.resultHandles(r);
+      log(`  public decryption for round ${r}...`);
+      const dec = await fhevm.publicDecrypt([doorH, countH]); // order must match finalizeRound
+      const rc = await (
+        await game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof)
+      ).wait();
+      const done = await game.getRound(r);
+      log(
+        `  finalized ${rc!.hash}: door ${Number(done.winDoor) + 1}, picked by ${done.winCount}`,
+      );
+      return true;
+    }
+
+    // 4. Collect the house players' winnings and refunds from finished rounds.
+    for (const past of [...joined.keys()]) {
+      if (past >= r) continue;
+      try {
+        if (await collect(past)) joined.delete(past);
+      } catch (e) {
+        const n = (collectTries.get(past) ?? 0) + 1;
+        collectTries.set(past, n);
+        log(
+          `  collecting round ${past} failed (${n}/${MAX_COLLECT_TRIES}): ${firstLine(e)}`,
+        );
+        if (n >= MAX_COLLECT_TRIES) {
+          joined.delete(past);
+          log(`  gave up on round ${past}: use odd:claim or odd:refund`);
+        }
+      }
+    }
+
+    // 5. While idle, keep a fresh encrypted pick ready for every house player.
+    for (const w of house) {
+      const s = sealed.get(w.address);
+      if (!s || Date.now() - s.at > SEAL_MAX_AGE_MS) await seal(w);
+    }
+    return false;
+  };
+
+  for (;;) {
+    let acted = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      acted = await Promise.race([
+        tick(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `no answer for ${TICK_TIMEOUT_MS / 1000}s, polling again`,
+                ),
+              ),
+            TICK_TIMEOUT_MS,
+          );
+        }),
+      ]);
+    } catch (e) {
+      // Another caller may have raced us (RoundNotOpen / NotResolving), or a request hung; poll again.
+      // Duplicate transactions from an abandoned pass revert on the contract's own checks.
+      log(`  ${firstLine(e)}`);
+    } finally {
+      clearTimeout(timer);
+    }
+    if (!acted) await sleep(POLL_MS);
   }
 }
 
