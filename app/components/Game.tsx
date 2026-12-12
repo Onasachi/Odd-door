@@ -123,7 +123,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
   const resultPickHandle = reads?.[7]?.result;
   const maxPlayers = reads?.[8]?.result ?? 50;
   const minPlayers = reads?.[9]?.result ?? 3;
-  const roundDuration = Number(reads?.[10]?.result ?? 120n);
+  const roundDuration = Number(reads?.[10]?.result ?? 300n);
 
   const [seenRound, setSeenRound] = useState(roundId);
   if (seenRound !== roundId && roundId !== undefined) {

@@ -8,8 +8,10 @@ Every player pays a fixed entry and secretly picks one of five doors. The least-
 
 **Why it needs FHE:** with public picks, everyone would copy whoever is on the smallest door and the game dies. Odd Door only works if nobody, not even the contract owner, can see the tallies while the round is open.
 
-- Contract (Sepolia): [`0x7FbA520d7C7935300B750a64eaBBc77Af1500411`](https://sepolia.etherscan.io/address/0x7FbA520d7C7935300B750a64eaBBc77Af1500411), verified on [Sourcify](https://repo.sourcify.dev/contracts/full_match/11155111/0x7FbA520d7C7935300B750a64eaBBc77Af1500411/) and [Routescan](https://routescan.io/address/0x7FbA520d7C7935300B750a64eaBBc77Af1500411?chainid=11155111)
-- Round length: 2 minutes from the first join, or until 50 players
+- Contract (Sepolia): [`0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241`](https://sepolia.etherscan.io/address/0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241), verified on [Sourcify](https://repo.sourcify.dev/11155111/0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241) and [Routescan](https://routescan.io/address/0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241?chainid=11155111)
+- Round length: 5 minutes from the first join, or until 50 players
+- [House players](#house-players) top up a round that is about to close with fewer than 3 players
+- First deployment, the same code with 2-minute rounds, where the earlier test rounds under [Status](#status) were played: [`0x7FbA520d…0411`](https://sepolia.etherscan.io/address/0x7FbA520d7C7935300B750a64eaBBc77Af1500411)
 
 ## Rules
 
@@ -20,11 +22,19 @@ Every player pays a fixed entry and secretly picks one of five doors. The least-
 | Winner | The door with the fewest picks, counting only doors someone picked. Everyone on it shares the pot equally |
 | Tie for fewest | One tied door wins at random, using Zama's on-chain encrypted randomness |
 | Everyone on one door | That door wins and everyone gets their entry back |
-| Fewer than 3 players | The round cancels and everyone can call `refund` |
+| Fewer than 3 players | A minute before the close, [house players](#house-players) join to make 3. A round that still closes short cancels, and everyone can call `refund` |
 | Pick of 5 or more | Counts for no door and can never win (bypassing the app only hurts you) |
 | Uneven split | Leftover wei rolls into the next round's pot |
 | Nobody picked a valid door | The whole pot rolls into the next round |
 | Unclaimed winnings | Stay claimable; no deadline |
+
+## House players
+
+A round needs 3 players, and strangers rarely arrive within the same 5 minutes. So when a round is a minute from closing with 1 or 2 players, the keeper joins one or two house wallets to make 3. It never starts a round and never adds more players than the minimum needs.
+
+- Each house player picks a door with `crypto.randomInt`, independently of the other, and seals it with the same encryption as everyone else. It cannot see anyone's pick, and nobody can see its pick.
+- The keeper claims a house player's share only when its door won, so a losing house pick is never revealed. If a round with a house player in it is cancelled, the keeper takes the refund.
+- House wallets: [`0x8f2f10ff37F58072E7AF3540F50745a3A524a8B7`](https://sepolia.etherscan.io/address/0x8f2f10ff37F58072E7AF3540F50745a3A524a8B7) and [`0x44ba207CB92c63052e9Bb6a9b2Ee16e072AA4E5E`](https://sepolia.etherscan.io/address/0x44ba207CB92c63052e9Bb6a9b2Ee16e072AA4E5E). Each entry costs them 0.001 Sepolia ETH; a win pays back like anyone's.
 
 ## What stays hidden
 
@@ -39,7 +49,8 @@ Every player pays a fixed entry and secretly picks one of five doors. The least-
 **Deliberate leaks:** the player count and pot are public, and winners become visible when they're paid in ETH. A late joiner learns nothing useful from the count, because the tallies are encrypted.
 
 **Known limits:**
-- One person with several wallets can spread entries across doors. Each entry costs the fee, so it's a cost, not a free edge.
+- One person with several wallets can spread entries across doors and gain an edge, as any group that coordinates can in a minority game. Each entry costs the fee. House players don't coordinate: each picks independently at random.
+- Whoever runs the house knows the house players' picks. In a round the house topped up, that plus the revealed door and count can give away another player's pick, but only after the round has closed, when it can no longer change anything.
 - Tie-break: each door's sort key is `count × 8 + random(0..7)`. If two tied doors also draw the same random value, the lower-numbered door wins: a 1-in-8 chance per tied pair.
 - A loser who calls `requestClaim` makes their own "not a winner" bit public. The app never offers it to losers: it checks your pick privately first.
 - No house fee in the MVP.
@@ -80,17 +91,18 @@ The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest ch
 | Check | Where | Result |
 | --- | --- | --- |
 | 43 contract tests (rules, privacy, proofs, replays, payouts, dust, reentrancy, HCU) | Hardhat mock, CI | Passing |
-| Encrypted `join` through Zama's relayer | Sepolia | [Done](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) |
-| Cancelled round (1 player) and `refund` | Sepolia | [resolve](https://sepolia.etherscan.io/tx/0x771065c34727406478305aa5faf332196c6a83cd62f80f2cd39ff31faca59525), [refund](https://sepolia.etherscan.io/tx/0x24378ab93bbcb37d04875754ac6e58e0bc62015f197528fb48fff2687e29b738) |
+| Encrypted `join` through Zama's relayer | Sepolia, first deployment | [Done](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) |
+| Cancelled round (1 player) and `refund` | Sepolia, first deployment | [resolve](https://sepolia.etherscan.io/tx/0x771065c34727406478305aa5faf332196c6a83cd62f80f2cd39ff31faca59525), [refund](https://sepolia.etherscan.io/tx/0x24378ab93bbcb37d04875754ac6e58e0bc62015f197528fb48fff2687e29b738) |
 | Keeper: resolve, public decryption, `finalizeRound`; then `odd:claim` | Local Hardhat node | Winner paid, second claim reverts |
-| Full round, 3 wallets: picks 3, 3, 5 | Sepolia, round 2 | Joins [1](https://sepolia.etherscan.io/tx/0xc0a7b4635bf21e49ee71774f7d859c318cf770b2ce023cabb9d3e7b0b3298285) [2](https://sepolia.etherscan.io/tx/0xf7afe3092127b5b599d3c871b2d65a8d0e52c5823d40da2bae99bec36d0e1c6e) [3](https://sepolia.etherscan.io/tx/0xa154b71e81ce650d8e99f4f84010b270889ca2110081509efc80aa451a31a7f7), keeper [resolve](https://sepolia.etherscan.io/tx/0x97c12777256f94f789139c35eee0536c630aade78186ab25f731cea8571e9753) and [finalizeRound](https://sepolia.etherscan.io/tx/0xe65f3e793ccf50c9fc670bb19aaf9178ef20e861a19be35eb5bfaa889c98ef4e): "door 5, picked by 1". The winner decrypted its own pick privately, then [claimed](https://sepolia.etherscan.io/tx/0xa6dc26d7be9c0d44063bbb69594812f968f43a85caf832b1cc5cdc688983f502) the 0.003 ETH pot; the contract ended at 0. The two door-3 picks were never revealed |
+| House players: 1 player + 2 house players; 1 player + 1 house player | Local Hardhat node | The first round played out and the keeper claimed the winning house player's 0.003 ETH; the second cancelled and the keeper took the house refund |
+| Full round, 3 wallets: picks 3, 3, 5 | Sepolia, first deployment, round 2 | Joins [1](https://sepolia.etherscan.io/tx/0xc0a7b4635bf21e49ee71774f7d859c318cf770b2ce023cabb9d3e7b0b3298285) [2](https://sepolia.etherscan.io/tx/0xf7afe3092127b5b599d3c871b2d65a8d0e52c5823d40da2bae99bec36d0e1c6e) [3](https://sepolia.etherscan.io/tx/0xa154b71e81ce650d8e99f4f84010b270889ca2110081509efc80aa451a31a7f7), keeper [resolve](https://sepolia.etherscan.io/tx/0x97c12777256f94f789139c35eee0536c630aade78186ab25f731cea8571e9753) and [finalizeRound](https://sepolia.etherscan.io/tx/0xe65f3e793ccf50c9fc670bb19aaf9178ef20e861a19be35eb5bfaa889c98ef4e): "door 5, picked by 1". The winner decrypted its own pick privately, then [claimed](https://sepolia.etherscan.io/tx/0xa6dc26d7be9c0d44063bbb69594812f968f43a85caf832b1cc5cdc688983f502) the 0.003 ETH pot; the contract ended at 0. The two door-3 picks were never revealed |
 
 ## Repo layout
 
 ```
 contracts/   Hardhat project from Zama's fhevm-hardhat-template: OddDoor.sol, tests, deploy, odd:* tasks
 app/         Next.js + wagmi + viem + Zama SDK: the live vault and solo practice
-scripts/     keeper.ts: resolve -> publicDecrypt -> finalizeRound, so rounds never wait on a click
+scripts/     keeper.ts: house players, then resolve -> publicDecrypt -> finalizeRound, so rounds never wait on a click
 docs/        PLAN.md, the design
 reference/   the approved 3D prototype the app's scene is ported from
 ```
@@ -110,7 +122,7 @@ npx hardhat test                      # 43 mock-mode tests, incl. measured HCU
 Deploy and play on Sepolia (put `DEPLOYER_KEY` in `contracts/.env`, see `.env.example`):
 
 ```bash
-npx hardhat deploy --network sepolia --tags OddDoor     # ROUND_SECS=120 by default
+npx hardhat deploy --network sepolia --tags OddDoor     # ROUND_SECS=300 by default
 npx hardhat --network sepolia odd:status
 npx hardhat --network sepolia odd:join --door 3          # --wallet N uses DEMO_KEYS[N]; --signer N a local account
 npx hardhat --network sepolia odd:round --doors 3,3,5    # deployer + DEMO_KEYS: encrypt all, then join together
@@ -125,6 +137,8 @@ npx hardhat --network sepolia odd:refund --round 0
 ```bash
 cd contracts && npx hardhat run ../scripts/keeper.ts --network sepolia
 ```
+
+Put the house wallets' keys in `HOUSE_KEYS` in `contracts/.env`, comma-separated, to turn on house players; `HOUSE_JOIN_SECS` (default 60) sets how long before the close they join. The keeper reveals rounds and plays the house only while it runs, so keep it running while people play. Without it, players can still reveal a round from the app.
 
 ### App
 

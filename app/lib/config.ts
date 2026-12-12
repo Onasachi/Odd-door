@@ -2,7 +2,7 @@ import type { Address } from "viem";
 
 /** OddDoor on Sepolia (contracts/deployments/sepolia/OddDoor.json). */
 export const ODDDOOR_ADDRESS = (process.env.NEXT_PUBLIC_ODDDOOR_ADDRESS ??
-  "0x7FbA520d7C7935300B750a64eaBBc77Af1500411") as Address;
+  "0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241") as Address;
 
 export const SEPOLIA_RPC_URL =
   process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
