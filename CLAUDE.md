@@ -17,7 +17,7 @@ app/         Next.js + wagmi + viem + React Three Fiber + Zama SDK
 scripts/     keeper script (resolve -> publicDecrypt -> finalizeRound)
 ```
 
-Git remote is Bitbucket (bitbucket.org/crackedstudios), not GitHub.
+Git remote is GitHub: github.com/Onasachi/Odd-door (moved from the Bitbucket plan on 12 Dec 2026). Commit each step separately and push every commit.
 
 ## Build order
 
