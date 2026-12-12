@@ -1,3 +1,4 @@
+import { FhevmType } from "@fhevm/hardhat-plugin";
 import { task, types } from "hardhat/config";
 import type { HardhatRuntimeEnvironment } from "hardhat/types";
 
@@ -6,6 +7,7 @@ import type { HardhatRuntimeEnvironment } from "hardhat/types";
  *   npx hardhat --network sepolia odd:status
  *   npx hardhat --network sepolia odd:join --door 3 --wallet 0
  *   npx hardhat --network sepolia odd:resolve        (resolve -> publicDecrypt -> finalizeRound)
+ *   npx hardhat --network sepolia odd:mypick --round 0 --wallet 0   (decrypt your own pick)
  *   npx hardhat --network sepolia odd:claim --round 0 --wallet 0
  *   npx hardhat --network sepolia odd:refund --round 0 --wallet 0
  * --wallet N picks the N-th key from DEMO_KEYS (comma-separated, in .env); default is DEPLOYER_KEY.
@@ -103,6 +105,21 @@ task("odd:resolve", "Resolves the round, publicly decrypts the result and finali
     console.log(
       `round ${r}: door ${Number(rd.winDoor) + 1} picked by ${rd.winCount}, share ${hre.ethers.formatEther(rd.share)} ETH`,
     );
+  });
+
+task("odd:mypick", "Privately decrypts your own pick (what the app's 'Check my door' does)")
+  .addOptionalParam("address", "OddDoor address")
+  .addParam("round", "Round id", undefined, types.int)
+  .addOptionalParam("wallet", "Index into DEMO_KEYS", -1, types.int)
+  .addOptionalParam("signer", "Index into the configured Hardhat accounts", 0, types.int)
+  .setAction(async (a, hre) => {
+    const { game, addr, signer } = await setup(hre, a.address, a.wallet, a.signer);
+    const me = await signer.getAddress();
+    const h = await game.pickOf(a.round, me);
+    if (h === hre.ethers.ZeroHash) return console.log(`${me} did not join round ${a.round}`);
+    // User decryption: signs an EIP-712 request; only this wallet is allowed to decrypt its pick.
+    const door = await hre.fhevm.userDecryptEuint(FhevmType.euint8, h, addr, signer as never);
+    console.log(`${me} picked door ${Number(door) + 1} in round ${a.round}`);
   });
 
 task("odd:claim", "requestClaim -> publicDecrypt(isWinner) -> claim")

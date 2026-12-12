@@ -47,6 +47,15 @@ async function main() {
         log(`resolving round ${r}`);
         const rc = await (await game.resolve()).wait();
         log(`  resolve ${rc!.hash}`);
+        try {
+          const h = fhevm.computeTransactionHCU(rc!);
+          if (h.globalHCU > 0)
+            log(
+              `  HCU ${h.globalHCU.toLocaleString()}, longest chain ${h.maxHCUDepth.toLocaleString()}`,
+            );
+        } catch {
+          // HCU accounting is informational only
+        }
         const after = await game.getRound(r);
         if (after.status === Status.Cancelled)
           log(`  round ${r} cancelled (fewer than 3 players)`);
