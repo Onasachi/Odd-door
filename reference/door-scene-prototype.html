@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Odd Door 3D scene</title>
+<meta name="claude:search" content="A playable 3D design prototype of the Odd Door round screen: low-poly doors in an arc on a floating stone platform at dusk. Tap a door, confirm to seal it, end the timer and watch the least-picked door swing open. The round is simulated and includes controls for door count and crowd size. A minority game, pick the door nobody else picks.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;500;600;700&family=Unbounded:wght@500;700&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* Layout: one full-screen dusk scene; HUD on top, action dock at the bottom, design controls at left. */
+  --sky-top:#15133a; --sky-mid:#2c2260; --sky-low:#6d3f73; --horizon:#d9825c;
+  --ink:#f6f1e7; --muted:#c1b9d8; --panel:rgba(20,16,46,.74); --line:rgba(246,241,231,.16);
+  --lantern:#ffc857; --lantern-ink:#2a1c05;
+  --display:"Unbounded","Trebuchet MS",sans-serif; --body:"Figtree","Segoe UI",system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--sky-top);color:var(--ink);font-family:var(--body);font-size:15px;line-height:1.4;overflow:hidden}
+button{font:inherit;color:inherit}
+button:focus-visible,summary:focus-visible{outline:2px solid var(--lantern);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.stage{position:relative;height:100%;background:linear-gradient(180deg,var(--sky-top) 0%,var(--sky-mid) 42%,var(--sky-low) 76%,var(--horizon) 100%)}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#scene.over-door{cursor:pointer}
+.hud{position:absolute;left:0;right:0;top:0;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;padding:16px;pointer-events:none}
+.brand{display:flex;flex-direction:column;gap:4px;min-width:0}
+.brand h1{font-family:var(--display);font-weight:700;font-size:20px;letter-spacing:.02em;margin:0}
+.brand p{margin:0;font-size:12px;color:var(--muted);max-width:30ch}
+.stats{display:flex;gap:8px;pointer-events:auto}
+.stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 12px;min-width:74px;backdrop-filter:blur(6px)}
+.stat b{display:block;font-family:var(--display);font-weight:500;font-size:16px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.stat span{font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em}
+.stat.urgent b{color:var(--lantern)}
+</style>
+<div class="stage" id="stage">
+  <canvas id="scene" aria-label="Five doors in an arc on a floating stone platform"></canvas>
+
+  <header class="hud">
+    <div class="brand">
+      <h1>Odd Door</h1>
+      <p>Design prototype. The round is simulated and nothing touches the chain.</p>
+    </div>
+    <div class="stats">
+      <div class="stat" id="stat-time"><b id="time">0:45</b><span>Time left</span></div>
+      <div class="stat"><b id="players">3</b><span>Players</span></div>
+      <div class="stat"><b id="pot">0.003 ETH</b><span>Pot</span></div>
+    </div>
+  </header>
+
+<style>
+.controls{position:absolute;left:16px;top:86px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px;width:210px;backdrop-filter:blur(6px);font-size:13px}
+.controls summary{cursor:pointer;font-weight:600;list-style-position:inside}
+.controls .row{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.controls .row>span{color:var(--muted);font-size:12px}
+.seg{display:flex;gap:4px}
+.seg button{flex:1;background:transparent;border:1px solid var(--line);border-radius:8px;padding:5px 0;cursor:pointer}
+.seg button[aria-pressed="true"]{background:var(--ink);color:var(--sky-top);border-color:var(--ink);font-weight:600}
+.ghost{background:transparent;border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;width:100%}
+.ghost:hover,.seg button:hover{border-color:var(--ink)}
+.ghost:disabled{opacity:.45;cursor:default}
+</style>
+  <details class="controls" id="controls" open>
+    <summary>Design controls</summary>
+    <div class="row"><span>Doors (one prop on the scene)</span>
+      <div class="seg" id="seg-doors">
+        <button type="button" data-v="5" aria-pressed="true">5</button>
+        <button type="button" data-v="7" aria-pressed="false">7</button>
+        <button type="button" data-v="9" aria-pressed="false">9</button>
+      </div>
+    </div>
+    <div class="row"><span>Crowd size (orbs, one instanced mesh)</span>
+      <div class="seg" id="seg-crowd">
+        <button type="button" data-v="5" aria-pressed="false">5</button>
+        <button type="button" data-v="20" aria-pressed="true">20</button>
+        <button type="button" data-v="50" aria-pressed="false">50</button>
+      </div>
+    </div>
+    <div class="row"><button type="button" class="ghost" id="skip">End the timer now</button></div>
+  </details>
+
+<style>
+.dock{position:absolute;left:0;right:0;bottom:0;display:flex;flex-direction:column;align-items:center;gap:10px;padding:16px 16px 20px;pointer-events:none;background:linear-gradient(180deg,rgba(21,19,58,0) 0%,rgba(21,19,58,.55) 60%)}
+.dock>*{pointer-events:auto}
+#status{margin:0;text-align:center;max-width:52ch;font-weight:500;text-wrap:balance;text-shadow:0 1px 8px rgba(10,8,30,.8)}
+.chips{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.chip{--c:#888;width:40px;height:40px;border-radius:10px 10px 4px 4px;border:2px solid var(--c);background:color-mix(in srgb,var(--c) 22%,transparent);font-family:var(--display);font-weight:500;font-size:14px;cursor:pointer;position:relative}
+.chip[aria-pressed="true"]{background:var(--c);color:#14102e;box-shadow:0 0 0 3px rgba(246,241,231,.25),0 0 18px var(--c)}
+.chip.sealed::after{content:"";position:absolute;right:-5px;top:-5px;width:14px;height:14px;border-radius:50%;background:var(--lantern);border:2px solid var(--sky-top)}
+.chip.won{background:var(--lantern);border-color:var(--lantern);color:var(--lantern-ink)}
+.chip:disabled{cursor:default}
+#primary{background:var(--lantern);color:var(--lantern-ink);border:0;border-radius:12px;padding:12px 22px;font-weight:700;font-size:15px;cursor:pointer;min-width:260px}
+#primary:disabled{background:rgba(246,241,231,.14);color:var(--muted);cursor:default}
+.fallback-note{display:none}
+/* Flat 2D fallback when WebGL is unavailable */
+.no3d #scene{display:none}
+.no3d .dock{top:0;justify-content:center;background:none}
+.no3d .chip{width:min(15vw,110px);height:min(26vw,190px);font-size:22px}
+.no3d .fallback-note{display:block;color:var(--muted);font-size:12px;margin:0}
+@media (max-width:640px){
+  .hud{padding:12px}.brand p{display:none}
+  .stat{min-width:0;padding:6px 9px}.stat b{font-size:13px}
+  .controls{top:64px;left:12px;width:190px}
+  #primary{min-width:0;width:100%}
+}
+</style>
+  <footer class="dock">
+    <p id="status" role="status" aria-live="polite">Pick the door nobody else picks.</p>
+    <div class="chips" id="chips" aria-label="Doors"></div>
+    <button type="button" id="primary" disabled>Tap a door to pick it</button>
+    <p class="fallback-note">3D isn't available on this device, so the doors are shown as flat cards.</p>
+  </footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+var $=function(id){return document.getElementById(id)};
+var calm=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+var COLORS=['#e4572e','#f2b134','#3fa796','#4c7bd9','#b565d8','#e87ea1','#8fc24a','#f28c38','#52c3d6'];
+var ENTRY=0.001, ROUND_SECS=45, MAX_ORBS=50, SPREAD=1.7, SPACING=1.8;
+
+/* ---------- Round state (simulated; mirrors the contract's phases) ---------- */
+var S={n:5,crowd:20,phase:'open',selected:null,myPick:null,sealed:false,timeLeft:ROUND_SECS,
+       bots:[],queue:[],weights:[],winner:null,winCount:0,resolveT:0,message:''};
+
+function newRound(){
+  S.phase='open';S.selected=null;S.myPick=null;S.sealed=false;S.timeLeft=ROUND_SECS;
+  S.bots=[];S.queue=[];S.winner=null;S.winCount=0;S.message='';
+  S.weights=[];for(var i=0;i<S.n;i++)S.weights.push(0.35+Math.random()*1.65);
+  var others=S.crowd-1,now=Math.min(3,others);
+  for(i=0;i<now;i++)S.bots.push(botPick());
+  for(i=now;i<others;i++)S.queue.push(1+Math.random()*ROUND_SECS*0.7);
+  S.queue.sort(function(a,b){return a-b});
+  if(view)view.resetDoors();
+  renderHud();
+}
+function botPick(){
+  var t=0,i;for(i=0;i<S.n;i++)t+=S.weights[i];
+  var r=Math.random()*t;for(i=0;i<S.n;i++){r-=S.weights[i];if(r<=0)return i}
+  return S.n-1;
+}
+function playerCount(){return S.bots.length+(S.sealed?1:0)}
+function eth(x){return (Math.round(x*1e5)/1e5).toString()+' ETH'}
+
+function stepRound(dt){
+  if(S.phase==='open'){
+    S.timeLeft-=dt;
+    var elapsed=ROUND_SECS-S.timeLeft;
+    while(S.queue.length&&S.queue[0]<=elapsed){S.queue.shift();S.bots.push(botPick())}
+    if(S.timeLeft<=0){S.timeLeft=0;S.phase='closed';if(!S.sealed)S.selected=null;S.queue=[]}
+    renderHud();
+  }else if(S.phase==='resolving'){
+    S.resolveT-=dt;if(S.resolveT<=0)settle();
+  }
+}
+function settle(){
+  var counts=[],i;for(i=0;i<S.n;i++)counts.push(0);
+  S.bots.forEach(function(p){counts[p]++});
+  if(S.sealed)counts[S.myPick]++;
+  var min=Infinity;for(i=0;i<S.n;i++)if(counts[i]>0&&counts[i]<min)min=counts[i];
+  var tied=[];for(i=0;i<S.n;i++)if(counts[i]===min)tied.push(i);
+  S.winner=tied[Math.floor(Math.random()*tied.length)];   // random tie-break
+  S.winCount=min;S.phase='settled';
+  var head='Door '+(S.winner+1)+' was the odd one, picked by '+min+'. ';
+  if(!S.sealed)S.message=head+'Every other door stays shut.';
+  else if(S.myPick===S.winner)S.message=head+'That was your door. Your share is '+eth(playerCount()*ENTRY/min)+'.';
+  else S.message=head+'Your door stays shut and your pick stays hidden.';
+  if(view)view.showResult(S.winner,min);
+  renderHud();
+}
+
+/* ---------- Actions ---------- */
+function selectDoor(i){
+  if(S.phase!=='open'||S.sealed)return;
+  S.selected=(S.selected===i)?null:i;renderHud();
+}
+function primary(){
+  if(S.phase==='open'&&S.selected!==null&&!S.sealed){S.sealed=true;S.myPick=S.selected}
+  else if(S.phase==='closed'){S.phase='resolving';S.resolveT=calm?0.4:2.2}
+  else if(S.phase==='settled'){newRound();return}
+  renderHud();
+}
+
+/* ---------- HUD ---------- */
+var lastHud='';
+function renderHud(){
+  var secs=Math.ceil(S.timeLeft),time=Math.floor(secs/60)+':'+('0'+secs%60).slice(-2);
+  var status,label,disabled=false;
+  if(S.phase==='open'){
+    if(S.sealed){status='Your door is sealed. Nobody can see it, not even the contract owner.';label='Sealed. Waiting for the timer';disabled=true}
+    else if(S.selected!==null){status='Door '+(S.selected+1)+' selected. Only your screen shows this.';label='Confirm door '+(S.selected+1)+' for '+ENTRY+' ETH'}
+    else{status='Pick the door nobody else picks.';label='Tap a door to pick it';disabled=true}
+  }else if(S.phase==='closed'){status="Time's up. Anyone can trigger the reveal.";label='Reveal the odd door'}
+  else if(S.phase==='resolving'){status='Waiting for public decryption of the winning door and its count.';label='Decrypting the result…';disabled=true}
+  else{status=S.message;label='Play another round'}
+  var key=[time,playerCount(),status,label,S.selected,S.sealed,S.winner,S.phase].join('|');
+  if(key===lastHud)return;lastHud=key;
+  $('time').textContent=time;
+  $('stat-time').classList.toggle('urgent',S.phase==='open'&&secs<=10);
+  $('players').textContent=playerCount();
+  $('pot').textContent=eth(playerCount()*ENTRY);
+  $('status').textContent=status;
+  $('primary').textContent=label;$('primary').disabled=disabled;
+  $('skip').disabled=S.phase!=='open';
+  var chips=$('chips').children;
+  for(var i=0;i<chips.length;i++){
+    var mine=S.selected===i;
+    chips[i].setAttribute('aria-pressed',mine?'true':'false');
+    chips[i].classList.toggle('sealed',mine&&S.sealed);
+    chips[i].classList.toggle('won',S.phase==='settled'&&S.winner===i);
+    chips[i].disabled=S.phase!=='open'||S.sealed;
+  }
+}
+function buildChips(){
+  var box=$('chips');box.innerHTML='';
+  for(var i=0;i<S.n;i++){(function(i){
+    var b=document.createElement('button');b.type='button';b.className='chip';b.id='door-chip-'+(i+1);
+    b.style.setProperty('--c',COLORS[i]);b.textContent=i+1;b.setAttribute('aria-label','Door '+(i+1));
+    b.addEventListener('click',function(){selectDoor(i)});box.appendChild(b);
+  })(i)}
+  lastHud='';
+}
+function wireSeg(id,fn){
+  var seg=$(id);seg.addEventListener('click',function(e){
+    var b=e.target.closest('button');if(!b)return;
+    Array.prototype.forEach.call(seg.children,function(c){c.setAttribute('aria-pressed',c===b?'true':'false')});
+    fn(parseInt(b.dataset.v,10));
+  });
+}
+wireSeg('seg-doors',function(v){S.n=v;buildChips();if(view)view.build(v);newRound()});
+wireSeg('seg-crowd',function(v){S.crowd=v;newRound()});
+$('skip').addEventListener('click',function(){if(S.phase==='open')S.timeLeft=0});
+$('primary').addEventListener('click',primary);
+window.addEventListener('keydown',function(e){
+  var k=parseInt(e.key,10);if(k>=1&&k<=S.n&&!e.metaKey&&!e.ctrlKey)selectDoor(k-1);
+});
+if(window.innerWidth<=640)$('controls').open=false;
+
+/* ---------- 3D view ---------- */
+var view=null;
+function makeView(){
+  var T=window.THREE,canvas=$('scene'),stage=$('stage');
+  var renderer=new T.WebGLRenderer({canvas:canvas,antialias:true,alpha:true});
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+  renderer.outputEncoding=T.sRGBEncoding;
+  var scene=new T.Scene(),camera=new T.PerspectiveCamera(38,1,0.1,200);
+  scene.add(new T.AmbientLight(0x9a96d8,0.36));
+  var key=new T.DirectionalLight(0xffc592,0.78);key.position.set(-5,7,6);scene.add(key);
+  var rim=new T.DirectionalLight(0x6aa0ff,0.4);rim.position.set(4,3,-8);scene.add(rim);
+
+  var world=null,doors=[],orbs=null,shards=[],R=4,camBase=new T.Vector3(),camLook=new T.Vector3();
+  var orbSeeds=[],orbBorn=[],dummy=new T.Object3D(),resultSprite=null;
+  for(var i=0;i<MAX_ORBS;i++){orbSeeds.push([Math.random(),Math.random(),Math.random()*6.28,0.3+Math.random()*0.5,Math.random()*6.28]);orbBorn.push(-1)}
+
+  function stone(hex){return new T.MeshStandardMaterial({color:hex,flatShading:true,roughness:0.95,metalness:0})}
+  function textSprite(text,o){
+    var c=document.createElement('canvas');c.width=o.w;c.height=o.h;var g=c.getContext('2d');
+    if(o.pill){g.fillStyle='rgba(20,16,46,.86)';var r=o.h/2;g.beginPath();g.moveTo(r,0);g.arcTo(o.w,0,o.w,o.h,r);g.arcTo(o.w,o.h,0,o.h,r);g.arcTo(0,o.h,0,0,r);g.arcTo(0,0,o.w,0,r);g.fill()}
+    g.fillStyle=o.color;g.font=o.font;g.textAlign='center';g.textBaseline='middle';g.fillText(text,o.w/2,o.h/2+o.h*0.04);
+    var tex=new T.CanvasTexture(c);tex.encoding=T.sRGBEncoding;
+    var s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthWrite:false}));
+    s.scale.set(o.size*o.w/o.h,o.size,1);return s;
+  }
+  function lockSprite(){
+    var c=document.createElement('canvas');c.width=c.height=128;var g=c.getContext('2d');
+    g.fillStyle='#ffc857';g.beginPath();g.arc(64,64,60,0,6.2832);g.fill();
+    g.strokeStyle='#2a1c05';g.lineWidth=10;g.lineCap='round';g.beginPath();g.arc(64,56,20,Math.PI,0);g.lineTo(84,66);g.moveTo(44,56);g.lineTo(44,66);g.stroke();
+    g.fillStyle='#2a1c05';g.fillRect(34,62,60,40);
+    g.fillStyle='#ffc857';g.beginPath();g.arc(64,78,6,0,6.2832);g.fill();g.fillRect(61,80,6,12);
+    var tex=new T.CanvasTexture(c);tex.encoding=T.sRGBEncoding;
+    var s=new T.Sprite(new T.SpriteMaterial({map:tex,transparent:true,depthTest:false}));s.renderOrder=5;return s;
+  }
+  function spillTexture(){
+    var c=document.createElement('canvas');c.width=8;c.height=128;var g=c.getContext('2d');
+    var gr=g.createLinearGradient(0,0,0,128);gr.addColorStop(0,'rgba(255,214,140,0)');gr.addColorStop(1,'rgba(255,226,160,1)');
+    g.fillStyle=gr;g.fillRect(0,0,8,128);return new T.CanvasTexture(c);
+  }
+
+  function build(n){
+    if(world){scene.remove(world);world.traverse(function(o){if(o.geometry)o.geometry.dispose();if(o.material){if(o.material.map)o.material.map.dispose();o.material.dispose()}})}
+    world=new T.Group();scene.add(world);doors=[];shards=[];resultSprite=null;
+    R=Math.max(4.2,SPACING*(n-1)/SPREAD);
+    var Rp=R+1.5;
+    /* floating platform: slab, plaza inlay, rocky underside */
+    var slab=new T.Mesh(new T.CylinderGeometry(Rp,Rp*0.9,0.5,11),stone(0x6c6890));slab.position.y=-0.25;world.add(slab);
+    var inlay=new T.Mesh(new T.CircleGeometry(R*0.68,11),stone(0x7c78a0));inlay.rotation.x=-Math.PI/2;inlay.position.y=0.012;world.add(inlay);
+    var under=new T.Mesh(new T.ConeGeometry(Rp*0.9,Rp*0.95,11),stone(0x3f3a62));under.rotation.x=Math.PI;under.position.y=-0.5-Rp*0.475;world.add(under);
+    for(var k=0;k<7;k++){
+      var a=k/7*6.28+0.6,rr=Rp+1.6+Math.random()*2.5;
+      var sh=new T.Mesh(new T.IcosahedronGeometry(0.25+Math.random()*0.45,0),stone(0x5a557c));
+      sh.position.set(Math.sin(a)*rr,-1.5+Math.random()*3,Math.cos(a)*rr-1);sh.userData={y:sh.position.y,p:Math.random()*6.28};
+      world.add(sh);shards.push(sh);
+    }
+    /* distant stars */
+    var sp=[];for(k=0;k<150;k++){var az=Math.random()*6.28,el=0.12+Math.random()*1.1,d=70;sp.push(Math.sin(az)*Math.cos(el)*d,Math.sin(el)*d,-Math.abs(Math.cos(az))*Math.cos(el)*d)}
+    var sg=new T.BufferGeometry();sg.setAttribute('position',new T.Float32BufferAttribute(sp,3));
+    world.add(new T.Points(sg,new T.PointsMaterial({color:0xf6f1e7,size:0.35,transparent:true,opacity:0.7})));
+
+    var frameMat=stone(0xb4aecb),knobMat=new T.MeshStandardMaterial({color:0xffc857,flatShading:true,roughness:0.5,metalness:0.3});
+    var postG=new T.BoxGeometry(0.16,2.6,0.32),lintelG=new T.BoxGeometry(1.6,0.2,0.36),stepG=new T.BoxGeometry(1.6,0.08,0.5);
+    var panelG=new T.BoxGeometry(1.24,2.5,0.1),insetG=new T.BoxGeometry(0.86,0.9,0.03),knobG=new T.IcosahedronGeometry(0.075,0);
+    var glowG=new T.PlaneGeometry(1.28,2.5),hitG=new T.BoxGeometry(1.6,3,0.7),ringG=new T.RingGeometry(0.62,0.8,28);
+    var spillG=new T.BufferGeometry();
+    spillG.setAttribute('position',new T.Float32BufferAttribute([-0.62,0,0, 0.62,0,0, 1.5,0,3.3, -1.5,0,3.3],3));
+    spillG.setAttribute('uv',new T.Float32BufferAttribute([0,0, 1,0, 1,1, 0,1],2));spillG.setIndex([0,2,1,0,3,2]);
+    var spillTex=spillTexture();
+
+    for(var i=0;i<n;i++){
+      var th=n===1?0:-SPREAD/2+SPREAD*i/(n-1),col=new T.Color(COLORS[i]);
+      var g=new T.Group();g.position.set(R*Math.sin(th),0,-R*Math.cos(th));g.rotation.y=-th;world.add(g);
+      var tilt=new T.Group();g.add(tilt);
+      var p1=new T.Mesh(postG,frameMat);p1.position.set(-0.72,1.3,0);tilt.add(p1);
+      var p2=new T.Mesh(postG,frameMat);p2.position.set(0.72,1.3,0);tilt.add(p2);
+      var lt=new T.Mesh(lintelG,frameMat);lt.position.set(0,2.7,0);tilt.add(lt);
+      var st=new T.Mesh(stepG,frameMat);st.position.set(0,0.04,0.05);g.add(st);
+      var glowMat=new T.MeshBasicMaterial({color:0x120f2a});
+      var glow=new T.Mesh(glowG,glowMat);glow.position.set(0,1.33,-0.08);tilt.add(glow);
+      var pivot=new T.Group();pivot.position.set(-0.62,0,0);tilt.add(pivot);
+      var panelMat=new T.MeshStandardMaterial({color:col,flatShading:true,roughness:0.8,emissive:col,emissiveIntensity:0});
+      var panel=new T.Mesh(panelG,panelMat);panel.position.set(0.62,1.33,0);pivot.add(panel);
+      var insetMat=new T.MeshStandardMaterial({color:col.clone().multiplyScalar(0.78),flatShading:true,roughness:0.85,emissive:col,emissiveIntensity:0});
+      var in1=new T.Mesh(insetG,insetMat);in1.position.set(0.62,1.92,0.055);pivot.add(in1);
+      var in2=new T.Mesh(insetG,insetMat);in2.position.set(0.62,0.78,0.055);pivot.add(in2);
+      var knob=new T.Mesh(knobG,knobMat);knob.position.set(1.1,1.3,0.11);pivot.add(knob);
+      var lock=lockSprite();lock.position.set(0.62,1.36,0.2);lock.scale.set(0.001,0.001,1);pivot.add(lock);
+      var num=textSprite(String(i+1),{w:128,h:128,size:0.62,color:'#f6f1e7',font:'700 80px Unbounded, sans-serif'});num.position.set(0,3.25,0);g.add(num);
+      var ring=new T.Mesh(ringG,new T.MeshBasicMaterial({color:col,transparent:true,opacity:0,depthWrite:false,side:T.DoubleSide}));
+      ring.rotation.x=-Math.PI/2;ring.position.set(0,0.03,1.05);g.add(ring);
+      var spill=new T.Mesh(spillG,new T.MeshBasicMaterial({map:spillTex,transparent:true,opacity:0,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}));
+      spill.position.set(0,0.025,0.05);spill.geometry=spillG;g.add(spill);
+      /* uv v=0 at the door should be bright, so flip by scaling the texture lookup */
+      var light=new T.PointLight(0xffd28a,0,11,2);light.position.set(0,1.6,0.9);g.add(light);
+      var hit=new T.Mesh(hitG,new T.MeshBasicMaterial({transparent:true,opacity:0,depthWrite:false}));hit.position.set(0,1.5,0);hit.userData.index=i;g.add(hit);
+      doors.push({g:g,tilt:tilt,pivot:pivot,panelMat:panelMat,insetMat:insetMat,glowMat:glowMat,lock:lock,ring:ring,spill:spill,light:light,hit:hit,
+                  sel:0,hov:0,open:0,lockV:0,glow:0,hovT:0});
+    }
+    spillTex.flipY=false;spillTex.wrapT=T.ClampToEdgeWrapping;spillTex.repeat.set(1,-1);spillTex.offset.set(0,1);
+    /* players: anonymous orbs, one instanced mesh */
+    orbs=new T.InstancedMesh(new T.IcosahedronGeometry(0.12,0),new T.MeshBasicMaterial({color:0xfff1cf}),MAX_ORBS);
+    orbs.count=0;orbs.frustumCulled=false;world.add(orbs);
+    fit();
+  }
+  function resetDoors(){
+    doors.forEach(function(d){d.hovT=0});
+    if(resultSprite){resultSprite.parent.remove(resultSprite);resultSprite.material.map.dispose();resultSprite.material.dispose();resultSprite=null}
+    for(var i=0;i<MAX_ORBS;i++)orbBorn[i]=-1;
+  }
+  function showResult(i,count){
+    resultSprite=textSprite('picked by '+count,{w:512,h:128,size:0.5,color:'#ffc857',font:'500 52px Unbounded, sans-serif',pill:true});
+    resultSprite.position.set(0,4.0,0.2);resultSprite.material.opacity=0;doors[i].g.add(resultSprite);
+  }
+
+  function fit(){
+    var w=stage.clientWidth,h=stage.clientHeight;if(!w||!h)return;
+    renderer.setSize(w,h,false);camera.aspect=w/h;camera.fov=camera.aspect<0.8?50:38;
+    var half=R*Math.sin(SPREAD/2)+1.4,zEdge=-R*Math.cos(SPREAD/2);
+    var d=Math.max(13,half*(camera.aspect<0.8?1.08:1.25)/(Math.tan(camera.fov*Math.PI/360)*camera.aspect));
+    camBase.set(0,2.4+d*0.16,zEdge+d);camLook.set(0,1.9,-R*0.55);
+    camera.updateProjectionMatrix();
+  }
+  window.addEventListener('resize',fit);
+
+  /* pointer: parallax + picking */
+  var px=0,py=0,cx=0,cy=0,down=null,ray=new T.Raycaster(),ndc=new T.Vector2();
+  function doorAt(e){
+    var r=canvas.getBoundingClientRect();ndc.set((e.clientX-r.left)/r.width*2-1,-((e.clientY-r.top)/r.height*2-1));
+    ray.setFromCamera(ndc,camera);
+    var hits=ray.intersectObjects(doors.map(function(d){return d.hit}));
+    return hits.length?hits[0].object.userData.index:null;
+  }
+  canvas.addEventListener('pointermove',function(e){
+    var r=canvas.getBoundingClientRect();px=(e.clientX-r.left)/r.width*2-1;py=(e.clientY-r.top)/r.height*2-1;
+    var over=(S.phase==='open'&&!S.sealed)?doorAt(e):null;
+    doors.forEach(function(d,i){d.hovT=over===i?1:0});
+    canvas.classList.toggle('over-door',over!==null);
+  });
+  canvas.addEventListener('pointerleave',function(){px=0;py=0;doors.forEach(function(d){d.hovT=0})});
+  canvas.addEventListener('pointerdown',function(e){down=[e.clientX,e.clientY]});
+  canvas.addEventListener('pointerup',function(e){
+    if(!down)return;var moved=Math.abs(e.clientX-down[0])+Math.abs(e.clientY-down[1]);down=null;
+    if(moved<10){var i=doorAt(e);if(i!==null)selectDoor(i)}
+  });
+
+  function frame(t,dt){
+    var k=calm?1:1-Math.exp(-dt*9),slow=calm?1:1-Math.exp(-dt*2.6);
+    doors.forEach(function(d,i){
+      var mine=S.selected===i,won=S.phase==='settled'&&S.winner===i;
+      d.sel+=((mine?1:0)-d.sel)*k;d.hov+=(d.hovT-d.hov)*k;
+      d.lockV+=((mine&&S.sealed?1:0)-d.lockV)*k;
+      d.open+=((won?1:0)-d.open)*slow;d.glow+=((won?1:0)-d.glow)*slow;
+      var pulse=(mine&&!S.sealed&&!calm)?0.12*Math.sin(t*4.5):0;
+      var e=0.14*d.hov+(S.sealed?0.36:0.5)*d.sel+pulse*d.sel;
+      d.panelMat.emissiveIntensity=e;d.insetMat.emissiveIntensity=e;
+      d.tilt.rotation.x=0.075*d.sel;d.tilt.position.y=0.06*d.sel;      // glow and tilt toward you
+      d.ring.material.opacity=0.85*d.sel;
+      var s=0.5*d.lockV*(1+0.25*Math.sin(Math.min(1,d.lockV)*Math.PI));d.lock.scale.set(Math.max(s,0.001),Math.max(s,0.001),1);
+      var o=d.open;o=o*o*(3-2*o);d.pivot.rotation.y=-1.9*o;             // swing on the hinge
+      d.glowMat.color.setRGB(0.07+0.93*d.glow,0.06+0.84*d.glow,0.16+0.5*d.glow);
+      d.light.intensity=2.4*d.glow;d.spill.material.opacity=0.75*d.glow;
+    });
+    if(resultSprite){resultSprite.material.opacity+=(1-resultSprite.material.opacity)*slow;resultSprite.position.y=4.0+(calm?0:0.07*Math.sin(t*1.8))}
+    /* orbs */
+    var n=Math.min(playerCount(),MAX_ORBS);orbs.count=n;
+    for(var i=0;i<n;i++){
+      if(orbBorn[i]<0)orbBorn[i]=t;
+      var sd=orbSeeds[i],rad=Math.sqrt(sd[0])*R*0.6,ang=sd[1]*6.28,w=calm?0:t*sd[3];
+      var grow=Math.min(1,(t-orbBorn[i])*2.5);
+      dummy.position.set(Math.cos(ang)*rad+Math.sin(w+sd[2])*0.55,0.42+0.14*Math.sin(w*1.7+sd[4]),Math.sin(ang)*rad*0.8+0.4+Math.cos(w*0.8+sd[4])*0.55);
+      dummy.scale.setScalar(calm?1:grow*(1+0.3*Math.sin(grow*Math.PI)));dummy.updateMatrix();orbs.setMatrixAt(i,dummy.matrix);
+    }
+    orbs.instanceMatrix.needsUpdate=true;
+    if(!calm)shards.forEach(function(s){s.position.y=s.userData.y+0.25*Math.sin(t*0.5+s.userData.p);s.rotation.y=t*0.1+s.userData.p});
+    /* fixed camera with gentle parallax */
+    cx+=((calm?0:px)-cx)*k*0.5;cy+=((calm?0:py)-cy)*k*0.5;
+    camera.position.set(camBase.x+cx*1.2,camBase.y-cy*0.5,camBase.z);camera.lookAt(camLook);
+    renderer.render(scene,camera);
+  }
+  return {build:build,resetDoors:resetDoors,showResult:showResult,frame:frame};
+}
+
+/* ---------- Boot ---------- */
+function boot(){
+  try{if(!window.THREE)throw new Error('no three');view=makeView();view.build(S.n)}
+  catch(err){view=null;document.body.classList.add('no3d')}
+  buildChips();newRound();
+  var last=performance.now();
+  (function loop(now){
+    var real=Math.min(1,(now-last)/1000),dt=Math.min(0.05,real);last=now;
+    stepRound(real);if(view)view.frame(now/1000,dt);
+    requestAnimationFrame(loop);
+  })(last);
+}
+var started=false;function start(){if(!started){started=true;boot()}}
+if(document.fonts&&document.fonts.load){document.fonts.load('700 80px Unbounded').then(start,start);setTimeout(start,1500)}else start();
+})();
+</script>
+</body>
+</html>
