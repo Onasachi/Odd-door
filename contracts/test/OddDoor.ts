@@ -295,9 +295,10 @@ describe("OddDoor (mock mode)", function () {
     it("rejects a second call with the same valid proof (replay)", async function () {
       const { dec } = await resolveAndDecrypt();
       await (await game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof)).wait();
-      await expect(
-        game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof),
-      ).to.be.revertedWithCustomError(game, "NotResolving");
+      await expect(game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof)).to.be.revertedWithCustomError(
+        game,
+        "NotResolving",
+      );
     });
   });
 
@@ -305,7 +306,8 @@ describe("OddDoor (mock mode)", function () {
 
   describe("HCU", function () {
     it("join, resolve and requestClaim stay well inside the per-transaction limits", async function () {
-      const LIMIT = 20_000_000, DEPTH = 5_000_000;
+      const LIMIT = 20_000_000,
+        DEPTH = 5_000_000;
       const j = await (await join(signers[1], 4)).wait();
       await joinAll([0, 0, 1], 2);
       const jHcu = fhevm.computeTransactionHCU(j!);
@@ -317,7 +319,11 @@ describe("OddDoor (mock mode)", function () {
       await (await game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof)).wait();
       const c = await (await game.connect(signers[1]).requestClaim(0)).wait();
       const cHcu = fhevm.computeTransactionHCU(c!);
-      for (const [name, h] of [["join", jHcu], ["resolve", rHcu], ["requestClaim", cHcu]] as const) {
+      for (const [name, h] of [
+        ["join", jHcu],
+        ["resolve", rHcu],
+        ["requestClaim", cHcu],
+      ] as const) {
         console.log(`      ${name}: ${h.globalHCU.toLocaleString()} HCU, depth ${h.maxHCUDepth.toLocaleString()}`);
         expect(h.globalHCU).to.be.lt(LIMIT);
         expect(h.maxHCUDepth).to.be.lt(DEPTH);
@@ -378,9 +384,8 @@ describe("OddDoor (mock mode)", function () {
       const [winner, loser] = [signers[5], signers[1]];
       const { dec: winnerDec } = await requestAndDecrypt(winner, r);
       await (await game.connect(loser).requestClaim(r)).wait();
-      await expect(
-        game.connect(loser).claim(r, winnerDec.abiEncodedClearValues, winnerDec.decryptionProof),
-      ).to.be.reverted;
+      await expect(game.connect(loser).claim(r, winnerDec.abiEncodedClearValues, winnerDec.decryptionProof)).to.be
+        .reverted;
     });
 
     it("guards the claim steps", async function () {
