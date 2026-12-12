@@ -6,6 +6,7 @@ import type { HardhatRuntimeEnvironment } from "hardhat/types";
  * Odd Door CLI. Examples (Sepolia):
  *   npx hardhat --network sepolia odd:status
  *   npx hardhat --network sepolia odd:join --door 3 --wallet 0
+ *   npx hardhat --network sepolia odd:round --doors 3,3,5   (deployer + DEMO_KEYS join together)
  *   npx hardhat --network sepolia odd:resolve        (resolve -> publicDecrypt -> finalizeRound)
  *   npx hardhat --network sepolia odd:mypick --round 0 --wallet 0   (decrypt your own pick)
  *   npx hardhat --network sepolia odd:claim --round 0 --wallet 0
@@ -80,6 +81,57 @@ task("odd:join", "Joins the current round with an encrypted door (1-5)")
     const tx = await game.join(enc.handles[0], enc.inputProof, { value: await game.ENTRY() });
     console.log(`join tx ${tx.hash}`);
     hcu(hre, "join", await tx.wait());
+  });
+
+task("odd:round", "Joins several wallets at once: encrypts every pick first, then sends the joins back-to-back")
+  .addOptionalParam("address", "OddDoor address")
+  .addParam("doors", "Comma-separated doors 1-5: the first for DEPLOYER_KEY, then one per DEMO_KEYS wallet")
+  .setAction(async (a, hre) => {
+    const { ethers, deployments, fhevm } = hre;
+    const t0 = Date.now();
+    const secs = () => ((Date.now() - t0) / 1000).toFixed(1);
+    await fhevm.initializeCLIApi();
+    console.log(`FHE API ready after ${secs()}s`);
+    const addr = a.address ?? (await deployments.get("OddDoor")).address;
+    const doors = String(a.doors)
+      .split(",")
+      .map((d) => Number(d.trim()));
+    const keys = (process.env.DEMO_KEYS ?? "")
+      .split(",")
+      .map((k) => k.trim())
+      .filter(Boolean);
+    const [deployer] = await ethers.getSigners();
+    const wallets = [deployer, ...keys.map((k) => new ethers.Wallet(k, ethers.provider))];
+    if (doors.length > wallets.length) throw new Error(`${doors.length} doors but only ${wallets.length} wallets`);
+
+    // 1) Encrypt everything first: the round timer starts at the first join, and encryption is the slow part.
+    const encs = [];
+    for (let i = 0; i < doors.length; i++) {
+      const who = await wallets[i].getAddress();
+      encs.push(
+        await fhevm
+          .createEncryptedInput(addr, who)
+          .add8(doors[i] - 1)
+          .encrypt(),
+      );
+      console.log(`encrypted a pick for ${who} after ${secs()}s`);
+    }
+
+    // 2) Send the joins back-to-back (different senders, so they can share a block), then wait for all.
+    const game = await ethers.getContractAt("OddDoor", addr);
+    const entry = await game.ENTRY();
+    const txs = [];
+    for (let i = 0; i < doors.length; i++) {
+      const w = wallets[i] as unknown as Parameters<typeof game.connect>[0];
+      txs.push(await game.connect(w).join(encs[i].handles[0], encs[i].inputProof, { value: entry }));
+    }
+    for (const tx of txs) {
+      const rc = await tx.wait();
+      console.log(`join ${tx.from} ${tx.hash} block ${rc?.blockNumber} status ${rc?.status}`);
+    }
+    const r = await game.currentRound();
+    const rd = await game.getRound(r);
+    console.log(`round ${r}: ${rd.players} players, pot ${ethers.formatEther(rd.pot)} ETH, all sent by ${secs()}s`);
   });
 
 task("odd:resolve", "Resolves the round, publicly decrypts the result and finalizes it (keeper flow)")

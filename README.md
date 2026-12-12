@@ -68,10 +68,12 @@ Computed from transaction receipts with the FHEVM plugin's `computeTransactionHC
 | Transaction | HCU | Longest chain | Where |
 | --- | --- | --- | --- |
 | `join` | 740,320 | 148,032 | Sepolia, [tx](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) (first join of a round; later joins 740,160) |
-| `resolve` | 2,402,416 | 985,000 | Hardhat mock |
-| `requestClaim` | 55,000 | 55,000 | Hardhat mock |
+| `resolve` | 2,402,416 | 985,000 | Sepolia, [tx](https://sepolia.etherscan.io/tx/0x97c12777256f94f789139c35eee0536c630aade78186ab25f731cea8571e9753) |
+| `requestClaim` | 55,000 | 55,000 | Sepolia, round 2 claim |
 
 The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest chain, so even `resolve` uses about 12% of the budget.
+
+**Timings on Sepolia (12 December 2026):** setting up the FHE client took about 43 s once, encrypting one pick about 10 s, and each public decryption (result or claim) about 22 s. The round timer starts at the first join, so encrypt before joining: `odd:round` encrypts every pick first and then sends the joins together.
 
 ## Status
 
@@ -81,7 +83,7 @@ The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest ch
 | Encrypted `join` through Zama's relayer | Sepolia | [Done](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) |
 | Cancelled round (1 player) and `refund` | Sepolia | [resolve](https://sepolia.etherscan.io/tx/0x771065c34727406478305aa5faf332196c6a83cd62f80f2cd39ff31faca59525), [refund](https://sepolia.etherscan.io/tx/0x24378ab93bbcb37d04875754ac6e58e0bc62015f197528fb48fff2687e29b738) |
 | Keeper: resolve, public decryption, `finalizeRound`; then `odd:claim` | Local Hardhat node | Winner paid, second claim reverts |
-| Full round with 3+ wallets (public decryption and claim) | Sepolia | Next: needs funded demo wallets |
+| Full round, 3 wallets: picks 3, 3, 5 | Sepolia, round 2 | Joins [1](https://sepolia.etherscan.io/tx/0xc0a7b4635bf21e49ee71774f7d859c318cf770b2ce023cabb9d3e7b0b3298285) [2](https://sepolia.etherscan.io/tx/0xf7afe3092127b5b599d3c871b2d65a8d0e52c5823d40da2bae99bec36d0e1c6e) [3](https://sepolia.etherscan.io/tx/0xa154b71e81ce650d8e99f4f84010b270889ca2110081509efc80aa451a31a7f7), keeper [resolve](https://sepolia.etherscan.io/tx/0x97c12777256f94f789139c35eee0536c630aade78186ab25f731cea8571e9753) and [finalizeRound](https://sepolia.etherscan.io/tx/0xe65f3e793ccf50c9fc670bb19aaf9178ef20e861a19be35eb5bfaa889c98ef4e): "door 5, picked by 1". The winner decrypted its own pick privately, then [claimed](https://sepolia.etherscan.io/tx/0xa6dc26d7be9c0d44063bbb69594812f968f43a85caf832b1cc5cdc688983f502) the 0.003 ETH pot; the contract ended at 0. The two door-3 picks were never revealed |
 
 ## Repo layout
 
@@ -111,6 +113,8 @@ Deploy and play on Sepolia (put `DEPLOYER_KEY` in `contracts/.env`, see `.env.ex
 npx hardhat deploy --network sepolia --tags OddDoor     # ROUND_SECS=120 by default
 npx hardhat --network sepolia odd:status
 npx hardhat --network sepolia odd:join --door 3          # --wallet N uses DEMO_KEYS[N]; --signer N a local account
+npx hardhat --network sepolia odd:round --doors 3,3,5    # deployer + DEMO_KEYS: encrypt all, then join together
+npx hardhat --network sepolia odd:mypick --round 0       # privately decrypt your own pick
 npx hardhat --network sepolia odd:resolve                # resolve + public decrypt + finalize
 npx hardhat --network sepolia odd:claim --round 0
 npx hardhat --network sepolia odd:refund --round 0
