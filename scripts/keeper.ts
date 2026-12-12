@@ -7,7 +7,11 @@
  *   cd contracts && npx hardhat run ../scripts/keeper.ts --network sepolia
  * Optional env: ODDDOOR_ADDRESS (defaults to the hardhat-deploy record), KEEPER_POLL_MS (default 5000).
  */
-import hre from "hardhat";
+import type { HardhatRuntimeEnvironment } from "hardhat/types";
+
+// `hardhat run` injects the runtime environment as a global. Importing "hardhat" here would be
+// resolved relative to this file, outside contracts/, where it is not installed.
+const hre = (globalThis as unknown as { hre: HardhatRuntimeEnvironment }).hre;
 
 const POLL_MS = Number(process.env.KEEPER_POLL_MS ?? 5000);
 const Status = { Open: 0n, Resolving: 1n, Settled: 2n, Cancelled: 3n };
@@ -30,7 +34,9 @@ async function main() {
     try {
       const r = await game.currentRound();
       const rd = await game.getRound(r);
-      const now = BigInt((await ethers.provider.getBlock("latest"))!.timestamp);
+      // Wall-clock, not the latest block: on an idle chain the block timestamp never advances.
+      // If we are a little early, resolve reverts with TimerRunning and we retry on the next poll.
+      const now = BigInt(Math.floor(Date.now() / 1000));
       const state = `round ${r}: status ${rd.status}, ${rd.players} players`;
       if (state !== last) log((last = state));
 

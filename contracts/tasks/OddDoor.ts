@@ -54,9 +54,13 @@ task("odd:status", "Prints the current round")
     if (rd.closeTime > 0n) console.log(`  closes in ${Number(rd.closeTime) - now}s`);
     if (r > 0n) {
       const prev = await game.getRound(r - 1n);
-      console.log(
-        `  previous round: ${STATUS[Number(prev.status)]}, door ${Number(prev.winDoor) + 1}, picked by ${prev.winCount}`,
-      );
+      const result =
+        prev.status === 2n
+          ? prev.winCount > 0n
+            ? `door ${Number(prev.winDoor) + 1} picked by ${prev.winCount}, share ${hre.ethers.formatEther(prev.share)} ETH`
+            : "no valid door was picked; the pot rolled over"
+          : "";
+      console.log(`  previous round: ${STATUS[Number(prev.status)]}${result ? `, ${result}` : ""}`);
     }
   });
 
