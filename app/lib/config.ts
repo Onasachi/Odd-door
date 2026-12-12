@@ -15,3 +15,5 @@ export const Status = { Open: 0, Resolving: 1, Settled: 2, Cancelled: 3 } as con
 
 /** One colour per door, same palette as the approved prototype. */
 export const DOOR_COLORS = ["#e4572e", "#f2b134", "#3fa796", "#4c7bd9", "#b565d8", "#e87ea1", "#8fc24a", "#f28c38", "#52c3d6"];
+
+export const VAULT_OAK_STAINS = ["#75483a", "#365c60", "#736044", "#4e5d3d", "#5a4763"] as const;

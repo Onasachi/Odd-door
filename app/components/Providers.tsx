@@ -16,6 +16,8 @@ export const wagmiConfig = createConfig({
   chains: [sepolia],
   connectors: [injected()],
   transports: { [sepolia.id]: http(SEPOLIA_RPC_URL) },
+  // Defer store hydration until after render when switching game modes.
+  ssr: true,
 });
 
 const fheChain = { ...sepoliaFhe, network: SEPOLIA_RPC_URL } as const satisfies FheChain;

@@ -1,0 +1,22 @@
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding: 0.75rem clamp(1rem, 4vw, 3rem);
+  background: #0e1617;
+  border-bottom: 1px solid #333329;
+}
+
+.toolbar p {
+  margin: 0.125rem 0 0;
+  color: #b9b2a1;
+  font-size: 0.8rem;
+}
+
+.states {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.375rem;
+}

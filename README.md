@@ -89,7 +89,7 @@ The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest ch
 
 ```
 contracts/   Hardhat project from Zama's fhevm-hardhat-template: OddDoor.sol, tests, deploy, odd:* tasks
-app/         Next.js + wagmi + viem + React Three Fiber + Zama SDK: the round screen
+app/         Next.js + wagmi + viem + Zama SDK: the live vault and solo practice
 scripts/     keeper.ts: resolve -> publicDecrypt -> finalizeRound, so rounds never wait on a click
 docs/        PLAN.md, the design
 reference/   the approved 3D prototype the app's scene is ported from
@@ -136,9 +136,11 @@ npm run dev            # http://localhost:3000, MetaMask on Sepolia
 
 `NEXT_PUBLIC_ODDDOOR_ADDRESS` overrides the contract address; `NEXT_PUBLIC_SEPOLIA_RPC_URL` the RPC.
 
-The round screen reads the live contract every 3 seconds. Tap a door, then Confirm: the app encrypts the door in the browser and sends `join` with the entry. When the timer ends, "Reveal the odd door" runs `resolve`, waits for public decryption and sends `finalizeRound` (or the keeper does it). "Check my door" decrypts your own pick on your device after one signature, only when you tap it, and winners then see "Claim your share".
+From the lobby, open **Practice** to play a wallet-free round with six simulated rivals, or choose **Enter the vault** to play live. Click or tap a door on the semicircular stone platform, use its button, or press 1–5. The interactive 3D chamber uses WebGL2 and falls back to flat doors when needed. Connect a Sepolia wallet to seal your live choice. The app encrypts the pick in the browser and sends `join` with the entry. Press Escape in the arena to open the menu.
 
-In development, [`/preview`](http://localhost:3000/preview) steps the 3D scene through every state (idle, selected, sealed, reveal, 5/7/9 doors, 5/50 players, 2D fallback) without a wallet. It is not served in production.
+When the round closes, the keeper can handle the reveal or a player can trigger it from the vault. The **Round chronicle** lets entrants revisit prior rounds to check their picks privately, claim a share, or request a refund for a cancelled round.
+
+In development, [`/preview`](http://localhost:3000/preview) stages the vault’s choose, sealed, reveal, and cancelled states without a wallet. [`/preview/legacy`](http://localhost:3000/preview/legacy) hosts the original 3D scene playground.
 
 ## What's next
 

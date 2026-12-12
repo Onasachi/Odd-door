@@ -1,52 +1,76 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useState } from "react";
+import { useWebGL2 } from "@/lib/webgl";
 import DoorCards from "./DoorCards";
 
 const DoorScene = dynamic(() => import("./DoorScene"), { ssr: false });
 
-type State = "idle" | "selected" | "sealed" | "reveal";
+const states = ["idle", "selected", "sealed", "reveal"] as const;
+type State = (typeof states)[number];
 
-/** Simulated props for every DoorScene state, for design checks only. */
+/** Development playground for the original 3D scene and its flat-card fallback. */
 export default function ScenePreview() {
   const [doors, setDoors] = useState(5);
   const [state, setState] = useState<State>("idle");
   const [players, setPlayers] = useState(20);
   const [flat, setFlat] = useState(false);
-  const selected = state === "idle" ? null : 1;
+  const [pick, setPick] = useState(1);
+  const webgl = useWebGL2();
+  const fallback = flat || !webgl;
+  const selected = state === "idle" ? null : Math.min(pick, doors - 1);
   const winner = state === "reveal" ? 3 : null;
+  const interactive = state === "idle" || state === "selected";
+  const sealed = state === "sealed" || state === "reveal";
+
+  function select(door: number) {
+    setPick(door);
+    setState("selected");
+  }
+
   return (
-    <div className={`stage${flat ? " no3d" : ""}`}>
-      {!flat && (
-        <DoorScene doors={doors} selected={selected} sealed={state === "sealed" || state === "reveal"} winner={winner} winCount={winner !== null ? 1 : null} players={players} interactive={state === "idle"} onSelect={() => setState("selected")} />
+    <main className={`legacy-preview stage${fallback ? " no3d" : ""}`}>
+      {!fallback && (
+        <DoorScene
+          doors={doors}
+          selected={selected}
+          sealed={sealed}
+          winner={winner}
+          winCount={winner === null ? null : 1}
+          players={players}
+          interactive={interactive}
+          onSelect={select}
+        />
       )}
       <header className="hud">
         <div className="brand">
-          <h1>Scene preview</h1>
-          <p>Development only. Simulated props, no chain.</p>
+          <h1>3D scene playground</h1>
+          <p>Development only · Fixture data</p>
+          <Link href="/preview">Vault preview</Link>
         </div>
         <div className="right">
-          <div className="stats">
-            {(["idle", "selected", "sealed", "reveal"] as State[]).map((s) => (
-              <button key={s} type="button" className="wallet" aria-pressed={state === s} onClick={() => setState(s)}>{s}</button>
+          <div className="stats" role="group" aria-label="Scene state">
+            {states.map((value) => (
+              <button key={value} type="button" className="wallet" aria-pressed={state === value} onClick={() => setState(value)}>{value}</button>
             ))}
           </div>
-          <div className="stats">
-            {[5, 7, 9].map((n) => (
-              <button key={n} type="button" className="wallet" onClick={() => setDoors(n)}>{n} doors</button>
+          <div className="stats" role="group" aria-label="Scene settings">
+            {[5, 7, 9].map((count) => (
+              <button key={count} type="button" className="wallet" aria-pressed={doors === count} onClick={() => setDoors(count)}>{count} doors</button>
             ))}
-            {[5, 50].map((n) => (
-              <button key={n} type="button" className="wallet" onClick={() => setPlayers(n)}>{n} players</button>
+            {[5, 50].map((count) => (
+              <button key={count} type="button" className="wallet" aria-pressed={players === count} onClick={() => setPlayers(count)}>{count} players</button>
             ))}
-            <button type="button" className="wallet" onClick={() => setFlat((f) => !f)}>{flat ? "3D" : "2D fallback"}</button>
+            <button type="button" className="wallet" aria-pressed={fallback} disabled={!webgl} onClick={() => setFlat((wasFlat) => !wasFlat)}>2D fallback</button>
           </div>
         </div>
       </header>
       <footer className="dock">
-        <DoorCards doors={doors} selected={selected} sealed={state === "sealed" || state === "reveal"} winner={winner} interactive={state === "idle"} onSelect={() => setState("selected")} />
-        <p className="note fallback-note">3D isn&apos;t available on this device, so the doors are shown as flat cards.</p>
+        <DoorCards doors={doors} selected={selected} sealed={sealed} winner={winner} interactive={interactive} onSelect={select} />
+        {fallback && <p className="note">{webgl ? "Flat cards show the door states without WebGL." : "WebGL is unavailable. Flat cards are shown instead."}</p>}
       </footer>
-    </div>
+    </main>
   );
 }

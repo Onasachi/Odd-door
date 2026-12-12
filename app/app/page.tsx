@@ -1,5 +1,5 @@
-import ClientRoot from "@/components/ClientRoot";
+import App from "@/components/App";
 
 export default function Page() {
-  return <ClientRoot />;
+  return <App />;
 }

@@ -1,8 +1,8 @@
 import { notFound } from "next/navigation";
-import ScenePreview from "@/components/ScenePreview";
+import VaultPreview from "./VaultPreview";
 
-/** Development-only page to check every scene state without a live round. Not served in production. */
+/** Development-only arena fixtures, independent of the wallet and live round. */
 export default function PreviewPage() {
   if (process.env.NODE_ENV === "production") notFound();
-  return <ScenePreview />;
+  return <VaultPreview />;
 }

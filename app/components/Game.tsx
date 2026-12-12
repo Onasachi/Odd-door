@@ -1,430 +1,502 @@
 "use client";
 
 import { useDecryptPublicValues, useDecryptValues, useEncrypt, useGrantPermit } from "@zama-fhe/react-sdk";
-import dynamic from "next/dynamic";
-import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from "react";
-import { type ContractFunctionArgs, type ContractFunctionName, formatEther, type Hex, zeroHash } from "viem";
+import { useCallback, useEffect, useState } from "react";
+import { type Address, type ContractFunctionArgs, type ContractFunctionName, formatEther, type Hex, parseEventLogs, zeroAddress, zeroHash } from "viem";
 import { sepolia } from "viem/chains";
 import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
-import { waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { DOORS, EXPLORER, ODDDOOR_ADDRESS, Status } from "@/lib/config";
+import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
+import { DOORS, ODDDOOR_ADDRESS, Status } from "@/lib/config";
 import { oddDoorAbi } from "@/lib/oddDoorAbi";
-import DoorCards from "./DoorCards";
+import { Arena, GameButton, HeaderControl, VAULT_DOORS } from "./GameShell";
 
-const DoorScene = dynamic(() => import("./DoorScene"), { ssr: false });
-
-const contract = { address: ODDDOOR_ADDRESS, abi: oddDoorAbi } as const;
-const ENTRY = 1_000_000_000_000_000n; // 0.001 ether, OddDoor.ENTRY
+const contract = { address: ODDDOOR_ADDRESS, abi: oddDoorAbi, chainId: sepolia.id } as const;
+const ENTRY = 1_000_000_000_000_000n;
 const POLL_MS = 3000;
+
 type WriteFn = ContractFunctionName<typeof oddDoorAbi, "nonpayable" | "payable">;
-
 type RoundTuple = readonly [number, bigint, number, bigint, number, number, bigint];
-type Round = { status: number; closeTime: number; players: number; pot: bigint; winDoor: number; winCount: number; share: bigint };
-const toRound = (t: RoundTuple | undefined): Round | undefined =>
-  t && { status: t[0], closeTime: Number(t[1]), players: t[2], pot: t[3], winDoor: t[4], winCount: t[5], share: t[6] };
+type ConfirmedPick = { player: Address; round: bigint; door: number };
+type Action = { label: string; onClick?: () => void; disabled?: boolean };
 
-const eth = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString(undefined, { maximumFractionDigits: 5 })} ETH`;
-const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+function toRound(tuple: RoundTuple | undefined) {
+  if (!tuple) return undefined;
+  const [status, closeTime, players, pot, winDoor, winCount, share] = tuple;
+  return { status, closeTime: Number(closeTime), players, pot, winDoor, winCount, share };
+}
 
-/** The pick is shown only on this device: remembered locally per wallet and round. */
-const pickKey = (addr: string, r: bigint) => `odddoor:${ODDDOOR_ADDRESS}:${addr.toLowerCase()}:${r}`;
-const loadPick = (addr: string | undefined, r: bigint | undefined) => {
-  if (!addr || r === undefined) return null;
-  const v = localStorage.getItem(pickKey(addr, r));
-  return v === null ? null : Number(v);
-};
+const eth = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en-US", { maximumFractionDigits: 5 })} ETH`;
+const short = (address: Address) => `${address.slice(0, 6)}…${address.slice(-4)}`;
+const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+
+const pickKey = (player: Address, round: bigint) => `odddoor:${ODDDOOR_ADDRESS}:${player.toLowerCase()}:${round}`;
+
+function loadPick(player: Address | undefined, round: bigint | undefined) {
+  if (!player || round === undefined) return null;
+  try {
+    const raw = localStorage.getItem(pickKey(player, round));
+    const door = raw === null ? -1 : Number(raw);
+    return Number.isInteger(door) && door >= 0 && door < DOORS ? door : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberPick({ player, round, door }: ConfirmedPick) {
+  try {
+    localStorage.setItem(pickKey(player, round), String(door));
+  } catch {
+    // A confirmed entry remains usable with the in-memory pick or private decryption.
+  }
+}
 
 function useNow() {
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   useEffect(() => {
-    const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 250);
+    const id = setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
     return () => clearInterval(id);
   }, []);
   return now;
 }
 
-let webglCache: boolean | undefined;
-function detectWebGL() {
-  if (webglCache === undefined) {
-    try {
-      const c = document.createElement("canvas");
-      webglCache = !!(c.getContext("webgl2") || c.getContext("webgl"));
-    } catch {
-      webglCache = false;
-    }
-  }
-  return webglCache;
-}
-const noSubscribe = () => () => {};
-/** null on the server, then whether this browser can draw the 3D scene. */
-function useWebGL(): boolean | null {
-  return useSyncExternalStore(noSubscribe, detectWebGL, () => null);
+function errorText(error: unknown) {
+  const details = error as { shortMessage?: string; message?: string };
+  const message = details?.shortMessage ?? details?.message ?? String(error);
+  if (/user rejected|denied|signing rejected/i.test(message)) return "You cancelled in your wallet. You can try again here.";
+  if (/provider not found/i.test(message)) return "Open Odd Door in a browser with a Sepolia-compatible wallet to continue.";
+  if (/RoundClosed|RoundFull|RoundNotOpen/.test(message)) return "This round has closed. Watch for the reveal or join the next round.";
+  if (/AlreadyJoined/.test(message)) return "This wallet already has a sealed door in this round.";
+  if (/insufficient funds/i.test(message)) return "Your wallet needs Sepolia ETH for the entry and network fee.";
+  return message.split("\n")[0].slice(0, 180);
 }
 
-function errorText(e: unknown) {
-  const err = e as { shortMessage?: string; message?: string };
-  const m = err?.shortMessage ?? err?.message ?? String(e);
-  if (/user rejected|denied/i.test(m)) return "You cancelled in your wallet.";
-  return m.split("\n")[0].slice(0, 180);
-}
-
-export default function Game() {
+export default function Game({ onPractice }: { onPractice?: () => void }) {
   const wagmi = useConfig();
-  const { address, isConnected, chainId } = useConnection();
+  const { address, isConnected, isConnecting, isReconnecting, chainId } = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
   const disconnect = useDisconnect();
   const switchChain = useSwitchChain();
-  const webgl = useWebGL();
   const now = useNow();
+  const [selected, setSelected] = useState<number | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [confirmedPick, setConfirmedPick] = useState<ConfirmedPick | null>(null);
+  const [archiveRound, setArchiveRound] = useState<bigint | null>(null);
+  const [dismissedResult, setDismissedResult] = useState<bigint | null>(null);
+  const [checkedContext, setCheckedContext] = useState<string | null>(null);
 
-  // ------------------------------------------------------------ chain state (public reads only)
-
-  const { data: currentRound, refetch: refetchRound } = useReadContract({
+  const { data: roundId, isError: roundError, refetch: refetchRound } = useReadContract({
     ...contract,
     functionName: "currentRound",
     query: { refetchInterval: POLL_MS },
   });
-  const r = currentRound;
-  const prev = r !== undefined && r > 0n ? r - 1n : undefined;
-  const me = address ?? "0x0000000000000000000000000000000000000000";
 
-  const { data: reads, refetch: refetchReads } = useReadContracts({
+  const latestResult = roundId !== undefined && roundId > 0n ? roundId - 1n : undefined;
+  const resultId = archiveRound ?? latestResult;
+  const player = address ?? zeroAddress;
+  const { data: reads, isError: readsError, refetch: refetchReads } = useReadContracts({
+    chainId: sepolia.id,
     contracts: [
-      { ...contract, functionName: "getRound", args: [r ?? 0n] },
-      { ...contract, functionName: "getRound", args: [prev ?? 0n] },
-      { ...contract, functionName: "hasJoined", args: [r ?? 0n, me] },
-      { ...contract, functionName: "hasJoined", args: [prev ?? 0n, me] },
-      { ...contract, functionName: "claimed", args: [prev ?? 0n, me] },
-      { ...contract, functionName: "refunded", args: [prev ?? 0n, me] },
-      { ...contract, functionName: "claimRequested", args: [prev ?? 0n, me] },
-      { ...contract, functionName: "pickOf", args: [prev ?? 0n, me] },
+      { ...contract, functionName: "getRound", args: [roundId ?? 0n] },
+      { ...contract, functionName: "getRound", args: [resultId ?? 0n] },
+      { ...contract, functionName: "hasJoined", args: [roundId ?? 0n, player] },
+      { ...contract, functionName: "hasJoined", args: [resultId ?? 0n, player] },
+      { ...contract, functionName: "claimed", args: [resultId ?? 0n, player] },
+      { ...contract, functionName: "refunded", args: [resultId ?? 0n, player] },
+      { ...contract, functionName: "claimRequested", args: [resultId ?? 0n, player] },
+      { ...contract, functionName: "pickOf", args: [resultId ?? 0n, player] },
       { ...contract, functionName: "MAX_PLAYERS" },
+      { ...contract, functionName: "MIN_PLAYERS" },
+      { ...contract, functionName: "roundDuration" },
     ],
-    query: { enabled: r !== undefined, refetchInterval: POLL_MS },
+    query: { enabled: roundId !== undefined, refetchInterval: POLL_MS },
   });
-  const cur = toRound(reads?.[0]?.result as RoundTuple | undefined);
-  const last = prev !== undefined ? toRound(reads?.[1]?.result as RoundTuple | undefined) : undefined;
-  const joinedCur = isConnected && reads?.[2]?.result === true;
-  const joinedPrev = isConnected && prev !== undefined && reads?.[3]?.result === true;
-  const claimedPrev = reads?.[4]?.result === true;
-  const refundedPrev = reads?.[5]?.result === true;
-  const requestedPrev = reads?.[6]?.result === true;
-  const prevPickHandle = reads?.[7]?.result as Hex | undefined;
-  const maxPlayers = (reads?.[8]?.result as number | undefined) ?? 50;
-  const refresh = useCallback(async () => {
-    await refetchRound();
-    await refetchReads();
-  }, [refetchRound, refetchReads]);
+  const current = toRound(reads?.[0]?.result);
+  const result = resultId !== undefined ? toRound(reads?.[1]?.result) : undefined;
+  const ownConfirmation = confirmedPick?.player === address ? confirmedPick : null;
+  const joinedCurrent = isConnected && (reads?.[2]?.result === true || (!!ownConfirmation && ownConfirmation.round === roundId));
+  const joinedResult = isConnected && resultId !== undefined && reads?.[3]?.result === true;
+  const claimedResult = reads?.[4]?.result === true;
+  const refundedResult = reads?.[5]?.result === true;
+  const requestedResult = reads?.[6]?.result === true;
+  const resultPickHandle = reads?.[7]?.result;
+  const maxPlayers = reads?.[8]?.result ?? 50;
+  const minPlayers = reads?.[9]?.result ?? 3;
+  const roundDuration = Number(reads?.[10]?.result ?? 120n);
 
-  // ------------------------------------------------------------ local UI state
-
-  const [selected, setSelected] = useState<number | null>(null);
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<bigint | null>(null);
-  const [checkMine, setCheckMine] = useState(false);
-
-  const sealedPick = joinedCur ? loadPick(address, r) : null;
-  const prevPick = joinedPrev ? loadPick(address, prev) : null;
-
-  // New round or new wallet: clear the local selection (adjusting state during render, not in an effect).
-  const resetKey = `${r}:${address}`;
-  const [seenKey, setSeenKey] = useState(resetKey);
-  if (seenKey !== resetKey) {
-    setSeenKey(resetKey);
-    setSelected(null);
+  const [seenRound, setSeenRound] = useState(roundId);
+  if (seenRound !== roundId && roundId !== undefined) {
+    setSeenRound(roundId);
+    if (seenRound !== undefined) setSelected(null);
+  }
+  const [seenAddress, setSeenAddress] = useState(address);
+  if (seenAddress !== address) {
+    setSeenAddress(address);
+    // Preserve a door selected before the first wallet connection.
+    if (seenAddress) {
+      setSelected(null);
+      setCheckedContext(null);
+      setDismissedResult(null);
+    }
     setError(null);
-    setCheckMine(false);
   }
 
-  // ------------------------------------------------------------ which screen
-
-  const expired = !!cur && cur.closeTime > 0 && now >= cur.closeTime;
-  const full = !!cur && cur.players >= maxPlayers;
-  const showResult =
-    !!last && prev !== undefined && dismissed !== prev &&
-    (last.status === Status.Settled || last.status === Status.Cancelled) &&
-    !joinedCur && (joinedPrev || (cur?.players ?? 0) === 0);
-
-  const openForPicks = !showResult && cur?.status === Status.Open && !expired && !full && !joinedCur;
-
-  // ------------------------------------------------------------ zama hooks
+  const finishedResult = result?.status === Status.Settled || result?.status === Status.Cancelled;
+  if (archiveRound === null && selected === null && finishedResult && joinedResult && !joinedCurrent && resultId !== undefined && dismissedResult !== resultId) {
+    setArchiveRound(resultId);
+  }
+  const viewingResult = archiveRound !== null;
+  const expired = !!current?.closeTime && now >= current.closeTime;
+  const full = !!current && current.players >= maxPlayers;
+  const canPick = !viewingResult && current?.status === Status.Open && !expired && !full && !joinedCurrent;
+  const canPreview = !viewingResult && !current;
+  const timeLeft = current?.closeTime ? Math.max(0, current.closeTime - now) : null;
+  const refresh = useCallback(async () => {
+    await Promise.all([refetchRound(), refetchReads()]);
+  }, [refetchRound, refetchReads]);
 
   const encrypt = useEncrypt();
   const publicDecrypt = useDecryptPublicValues();
   const grantPermit = useGrantPermit();
-  // Private decryption of my own pick, enabled only after a tap on "Check my door".
+  const resultContext = `${address}:${resultId}`;
+  const canDecryptResult = viewingResult && joinedResult && !!resultPickHandle && resultPickHandle !== zeroHash;
   const myPick = useDecryptValues(
-    prevPickHandle && prevPickHandle !== zeroHash ? [{ encryptedValue: prevPickHandle, contractAddress: ODDDOOR_ADDRESS }] : [],
-    { enabled: checkMine && !!prevPickHandle && prevPickHandle !== zeroHash },
+    canDecryptResult ? [{ encryptedValue: resultPickHandle, contractAddress: ODDDOOR_ADDRESS }] : [],
+    { enabled: canDecryptResult && checkedContext === resultContext, retry: false },
   );
-  const myPrevDoor = useMemo(() => {
-    const v = prevPickHandle ? myPick.data?.[prevPickHandle] : undefined;
-    return v === undefined ? null : Number(v as bigint);
-  }, [myPick.data, prevPickHandle]);
-
-  // ------------------------------------------------------------ actions
+  const decryptedPick = resultPickHandle && checkedContext === resultContext ? myPick.data?.[resultPickHandle] : undefined;
+  const myResultDoor = decryptedPick === undefined ? null : Number(decryptedPick);
 
   const send = useCallback(
     async <F extends WriteFn>(call: { functionName: F; args?: ContractFunctionArgs<typeof oddDoorAbi, "nonpayable" | "payable", F>; value?: bigint }) => {
-      const hash = await writeContract(wagmi, { ...contract, ...call } as Parameters<typeof writeContract>[1]);
-      const receipt = await waitForTransactionReceipt(wagmi, { hash });
-      if (receipt.status !== "success") throw new Error(`Transaction reverted: ${hash}`);
-      return hash;
+      const hash = await writeContract(wagmi, { ...contract, ...call, account: address } as Parameters<typeof writeContract>[1]);
+      setBusy("Waiting for network confirmation…");
+      const receipt = await waitForTransactionReceipt(wagmi, { hash, chainId: sepolia.id });
+      if (receipt.status !== "success") throw new Error("The network rejected the transaction. Refresh the round and try again.");
+      return receipt;
     },
-    [wagmi],
+    [address, wagmi],
   );
 
-  const run = useCallback(
-    async (label: string, fn: () => Promise<void>) => {
-      setError(null);
-      setBusy(label);
-      try {
-        await fn();
-      } catch (e) {
-        setError(errorText(e));
-      } finally {
-        setBusy(null);
-        await refresh();
-      }
-    },
-    [refresh],
-  );
-
-  const join = () =>
-    run("Sealing your door…", async () => {
-      if (selected === null || !address || r === undefined) return;
-      const enc = await encrypt.mutateAsync({
-        values: [{ type: "euint8", value: BigInt(selected) }],
-        contractAddress: ODDDOOR_ADDRESS,
-        userAddress: address,
-      });
-      setBusy("Confirm in your wallet…");
-      await send({ functionName: "join", args: [enc.encryptedValues[0] as Hex, enc.inputProof], value: ENTRY });
-      localStorage.setItem(pickKey(address, r), String(selected));
-    });
-
-  /** resolve (if still open) -> public decryption of [winDoor, winCount] -> finalizeRound. */
-  const reveal = () =>
-    run("Revealing the odd door…", async () => {
-      if (r === undefined) return;
-      if (cur?.status === Status.Open) {
-        setBusy("Confirm the reveal in your wallet…");
-        await send({ functionName: "resolve" });
-        await refresh();
-      }
-      const after = toRound((await refetchReads()).data?.[0]?.result as RoundTuple | undefined);
-      if (after?.status !== Status.Resolving) return; // cancelled, or someone else finished it
-      const handles = (await refetchResult(r)) as readonly [Hex, Hex];
-      setBusy("Waiting for public decryption of the winning door…");
-      const dec = await publicDecrypt.mutateAsync([handles[0], handles[1]]); // order matters
-      setBusy("Confirm the result in your wallet…");
-      await send({ functionName: "finalizeRound", args: [dec.abiEncodedClearValues, dec.decryptionProof] });
-    });
-
-  const refetchResult = useCallback(
-    async (round: bigint) => {
-      const { readContract } = await import("wagmi/actions");
-      return readContract(wagmi, { ...contract, functionName: "resultHandles", args: [round] });
-    },
-    [wagmi],
-  );
-
-  const checkMyDoor = () =>
-    run("Sign once to read your own door…", async () => {
-      await grantPermit.mutateAsync([ODDDOOR_ADDRESS]);
-      setCheckMine(true);
-    });
-
-  const claim = () =>
-    run("Claiming your share…", async () => {
-      if (prev === undefined || !address) return;
-      const { readContract } = await import("wagmi/actions");
-      if (!requestedPrev) {
-        setBusy("Confirm the claim request in your wallet…");
-        await send({ functionName: "requestClaim", args: [prev] });
-      }
-      const h = await readContract(wagmi, { ...contract, functionName: "isWinnerHandle", args: [prev, address] });
-      setBusy("Waiting for public decryption of your win…");
-      const dec = await publicDecrypt.mutateAsync([h as Hex]);
-      setBusy("Confirm the payout in your wallet…");
-      await send({ functionName: "claim", args: [prev, dec.abiEncodedClearValues, dec.decryptionProof] });
-    });
-
-  const refund = () =>
-    run("Refunding your entry…", async () => {
-      if (prev === undefined) return;
-      await send({ functionName: "refund", args: [prev] });
-    });
-
-  // ------------------------------------------------------------ what to show
-
-  const timeLeft = cur && cur.closeTime > 0 ? Math.max(0, cur.closeTime - now) : null;
-  const clock = timeLeft === null ? "2:00" : `${Math.floor(timeLeft / 60)}:${String(timeLeft % 60).padStart(2, "0")}`;
-  const sceneRound = showResult ? last : cur;
-
-  let status = "Pick the door nobody else picks.";
-  let primary: { label: string; onClick?: () => void; disabled?: boolean } = { label: "Tap a door to pick it", disabled: true };
-  const extra: { label: string; onClick: () => void }[] = [];
-  let note: React.ReactNode = null;
-  let highlight: number | null = selected;
-  let sealed = false;
-  let winner: number | null = null;
-
-  if (!isConnected) {
-    status = "Pick the door nobody else picks. Connect a wallet on Sepolia to play.";
-    const c = connectors[0];
-    primary = { label: c ? "Connect wallet" : "Install a browser wallet", onClick: c ? () => connect.mutate({ connector: c }) : undefined, disabled: !c || connect.isPending };
-  } else if (chainId !== sepolia.id) {
-    status = "Odd Door runs on Sepolia.";
-    primary = { label: "Switch to Sepolia", onClick: () => switchChain.mutate({ chainId: sepolia.id }) };
-  } else if (!cur) {
-    status = "Reading the round…";
-  } else if (showResult && last && prev !== undefined) {
-    highlight = prevPick;
-    sealed = prevPick !== null;
-    if (last.status === Status.Cancelled) {
-      status = "Fewer than 3 players joined, so the round was cancelled.";
-      if (joinedPrev && !refundedPrev) primary = { label: `Get my ${eth(ENTRY)} back`, onClick: refund };
-      else primary = { label: "Play the next round", onClick: () => setDismissed(prev) };
-      if (joinedPrev && !refundedPrev) extra.push({ label: "Play the next round", onClick: () => setDismissed(prev) });
-    } else if (last.winCount === 0) {
-      status = "Nobody picked a real door, so the pot rolls into the next round.";
-      primary = { label: "Play the next round", onClick: () => setDismissed(prev) };
-    } else {
-      winner = last.winDoor;
-      const head = `Door ${last.winDoor + 1} was the odd one, picked by ${last.winCount}.`;
-      if (!joinedPrev) {
-        status = `${head} Every other door stays shut.`;
-        primary = { label: "Play the next round", onClick: () => setDismissed(prev) };
-      } else if (claimedPrev) {
-        status = `${head} You claimed ${eth(last.share)}.`;
-        primary = { label: "Play the next round", onClick: () => setDismissed(prev) };
-      } else if (myPrevDoor === null) {
-        status = `${head} Did you pick it? Only you can find out.`;
-        primary = { label: myPick.isFetching ? "Decrypting your door…" : "Check my door", onClick: checkMyDoor, disabled: myPick.isFetching };
-        extra.push({ label: "Play the next round", onClick: () => setDismissed(prev) });
-        note = "Decrypts your own pick on this device. One signature the first time; nobody else sees it.";
-      } else if (myPrevDoor === last.winDoor) {
-        highlight = myPrevDoor;
-        status = `${head} That was your door. Your share is ${eth(last.share)}.`;
-        primary = { label: "Claim your share", onClick: claim };
-        note = "Claiming reveals only that you won, never anyone else's door.";
-      } else {
-        highlight = myPrevDoor;
-        status = `${head} You picked door ${myPrevDoor + 1}, which stays shut, and your pick stays hidden.`;
-        primary = { label: "Play the next round", onClick: () => setDismissed(prev) };
-      }
+  const run = useCallback(async (label: string, action: () => Promise<void>) => {
+    if (busy) return;
+    setError(null);
+    setBusy(label);
+    try {
+      await action();
+    } catch (error) {
+      setError(errorText(error));
+    } finally {
+      await refresh();
+      setBusy(null);
     }
-  } else if (cur.status === Status.Resolving) {
-    status = "Waiting for public decryption of the winning door and its count.";
-    primary = { label: "Finish the reveal", onClick: reveal };
-  } else if (cur.status === Status.Open && (expired || full)) {
-    highlight = sealedPick;
-    sealed = joinedCur;
-    status = cur.players >= 3 ? "Time's up. Anyone can trigger the reveal." : "Time's up with fewer than 3 players: the round will be cancelled.";
-    primary = { label: cur.players >= 3 ? "Reveal the odd door" : "Close the round", onClick: reveal };
-  } else if (joinedCur) {
-    highlight = sealedPick;
-    sealed = true;
-    status = "Your door is sealed. Nobody can see it, not even the contract owner.";
-    primary = { label: "Sealed. Waiting for the timer", disabled: true };
-  } else if (selected !== null) {
-    status = `Door ${selected + 1} selected. Only your screen shows this.`;
-    primary = { label: `Confirm door ${selected + 1} for ${eth(ENTRY)}`, onClick: join };
-  } else if (cur.players === 0) {
-    note = "The 2-minute timer starts with the first pick.";
-  }
+  }, [busy, refresh]);
 
-  if (busy) primary = { label: busy, disabled: true };
-
-  const select = (i: number) => {
-    if (!openForPicks || busy) return;
-    setSelected((s) => (s === i ? null : i));
-  };
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const k = parseInt(e.key, 10);
-      if (k >= 1 && k <= DOORS && !e.metaKey && !e.ctrlKey) select(k - 1);
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+  const connectWallet = () => run("Open your wallet to connect…", async () => {
+    const connector = connectors.find((option) => option.id !== "injected") ?? connectors[0];
+    if (!connector) throw new Error("Open Odd Door in a browser with a Sepolia-compatible wallet.");
+    await connect.mutateAsync({ connector });
   });
 
-  const players = sceneRound?.players ?? 0;
-  const pot = sceneRound?.pot ?? 0n;
+  const switchNetwork = () => run("Confirm Sepolia in your wallet…", async () => {
+    await switchChain.mutateAsync({ chainId: sepolia.id });
+  });
+
+  const walletAction = (action: Action): Action => {
+    if (!isConnected) return { label: "Connect wallet", onClick: connectWallet, disabled: isConnecting || isReconnecting };
+    if (chainId !== sepolia.id) return { label: "Switch to Sepolia", onClick: switchNetwork };
+    return action;
+  };
+
+  const join = () => run("Encrypting your door…", async () => {
+    if (!canPick || selected === null || !address || roundId === undefined) return;
+    const encrypted = await encrypt.mutateAsync({
+      values: [{ type: "euint8", value: BigInt(selected) }],
+      contractAddress: ODDDOOR_ADDRESS,
+      userAddress: address,
+    });
+    if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) {
+      throw new Error("A new round has started. Choose a door for this round.");
+    }
+    setBusy("Confirm your entry in your wallet…");
+    const receipt = await send({ functionName: "join", args: [encrypted.encryptedValues[0] as Hex, encrypted.inputProof], value: ENTRY });
+    const [event] = parseEventLogs({
+      abi: oddDoorAbi,
+      eventName: "Joined",
+      logs: receipt.logs.filter((log) => log.address.toLowerCase() === ODDDOOR_ADDRESS.toLowerCase()),
+    });
+    const pick = { player: address, round: event?.args.round ?? roundId, door: selected };
+    rememberPick(pick);
+    setConfirmedPick(pick);
+  });
+
+  const reveal = () => run("Opening the chambers…", async () => {
+    if (roundId === undefined || !current) return;
+    if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
+    if (current.status === Status.Open) {
+      setBusy("Confirm the reveal in your wallet…");
+      await send({ functionName: "resolve" });
+    }
+    const after = toRound(await readContract(wagmi, { ...contract, functionName: "getRound", args: [roundId] }));
+    if (after?.status !== Status.Resolving) return;
+    const handles = await readContract(wagmi, { ...contract, functionName: "resultHandles", args: [roundId] });
+    setBusy("Decrypting the winning door…");
+    const decrypted = await publicDecrypt.mutateAsync([handles[0], handles[1]]);
+    if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
+    setBusy("Confirm the result in your wallet…");
+    await send({ functionName: "finalizeRound", args: [decrypted.abiEncodedClearValues, decrypted.decryptionProof] });
+  });
+
+  const checkMyDoor = () => run("Approve private access in your wallet…", async () => {
+    if (!canDecryptResult) return;
+    await grantPermit.mutateAsync([ODDDOOR_ADDRESS]);
+    if (checkedContext === resultContext) {
+      await myPick.refetch();
+    } else {
+      setCheckedContext(resultContext);
+    }
+  });
+
+  const claim = () => run("Preparing your share…", async () => {
+    if (resultId === undefined || !address || !result?.winCount || myResultDoor !== result.winDoor) return;
+    if (!requestedResult) {
+      setBusy("Confirm the claim request in your wallet…");
+      await send({ functionName: "requestClaim", args: [resultId] });
+    }
+    const handle = await readContract(wagmi, { ...contract, functionName: "isWinnerHandle", args: [resultId, address] });
+    setBusy("Verifying your share…");
+    const decrypted = await publicDecrypt.mutateAsync([handle]);
+    setBusy("Confirm the payout in your wallet…");
+    await send({ functionName: "claim", args: [resultId, decrypted.abiEncodedClearValues, decrypted.decryptionProof] });
+  });
+
+  const refund = () => run("Confirm the refund in your wallet…", async () => {
+    if (resultId === undefined) return;
+    await send({ functionName: "refund", args: [resultId] });
+  });
+
+  const select = (door: number) => {
+    if ((!canPick && !canPreview) || busy) return;
+    setSelected(door);
+    setError(null);
+  };
+
+  const viewRound = (id: bigint) => {
+    if (busy) return;
+    setArchiveRound(id);
+    setCheckedContext(null);
+    setError(null);
+  };
+
+  const returnToArena = () => {
+    if (latestResult !== undefined) setDismissedResult(latestResult);
+    setArchiveRound(null);
+    setCheckedContext(null);
+    setError(null);
+  };
+
+  const displayRound = viewingResult ? result : current;
+  const roundLabel = (viewingResult ? resultId : roundId)?.toString();
+  const readFailed = roundError || readsError || (viewingResult ? reads?.[1]?.status === "failure" : reads?.[0]?.status === "failure");
+  const selectedName = selected === null ? undefined : VAULT_DOORS[selected]?.name;
+  const sealedDoor = ownConfirmation?.round === roundId ? ownConfirmation?.door : loadPick(address, roundId);
+  const resultDoor = myResultDoor ?? (ownConfirmation?.round === resultId ? ownConfirmation?.door : loadPick(address, resultId)) ?? null;
+  const winningDoor = result?.winCount ? VAULT_DOORS[result.winDoor] : undefined;
+
+  let phase: "choose" | "seal" | "reveal" = "choose";
+  let title = "Choose your door";
+  let description = "Five doors. The least-picked door with at least one player wins.";
+  let actionTitle = "The choice is yours";
+  let actionDetail: string | undefined = "Select a door or press a number from 1 to 5.";
+  let highlight = selected;
+  let winner: number | null = null;
+  let primary: Action | undefined = { label: "Choose a door", disabled: true };
+  let secondary: Action | undefined;
+
+  if (viewingResult) {
+    phase = "reveal";
+    highlight = joinedResult ? resultDoor : null;
+    const replay = { label: "Back to the live round", onClick: returnToArena };
+    primary = replay;
+
+    if (!result || !finishedResult) {
+      title = "Round chronicle";
+      description = "Revisit the vault’s reveals and recover any unclaimed shares.";
+      actionTitle = readFailed ? "The result is out of reach" : "Opening the chronicle";
+      actionDetail = readFailed ? "The Sepolia result couldn’t be reached. Try again." : undefined;
+      primary = { label: readFailed ? "Try again" : "Loading…", onClick: readFailed ? () => void refresh() : undefined, disabled: !readFailed };
+      secondary = replay;
+    } else if (result.status === Status.Cancelled) {
+      title = "The vault stayed closed.";
+      description = `This round had ${result.players} ${result.players === 1 ? "player" : "players"}. At least ${minPlayers} are needed to open a door.`;
+      actionTitle = refundedResult ? "Entry returned" : joinedResult ? "Reclaim your entry" : "The live round awaits";
+      actionDetail = refundedResult
+        ? `${eth(ENTRY)} was returned to your wallet.`
+        : joinedResult ? "The wallet that sealed your door receives the refund." : undefined;
+      if (joinedResult && !refundedResult) {
+        primary = walletAction({ label: `Refund ${eth(ENTRY)}`, onClick: refund });
+        secondary = replay;
+      }
+    } else if (!winningDoor) {
+      title = "The pot rolls over.";
+      description = "No door opened. The prize carries into the next round.";
+      actionTitle = "The next round awaits";
+      actionDetail = undefined;
+    } else {
+      winner = result.winDoor;
+      title = `${winningDoor.name} opens.`;
+      description = `${result.winCount} ${result.winCount === 1 ? "player chose" : "players chose"} door ${result.winDoor + 1}, the least-picked door with an entry.`;
+      if (!joinedResult) {
+        actionTitle = "The live round awaits";
+        actionDetail = undefined;
+      } else if (claimedResult) {
+        actionTitle = "Share claimed";
+        actionDetail = `${eth(result.share)} was sent to your wallet.`;
+      } else if (myResultDoor === null) {
+        actionTitle = "Did you choose the odd door?";
+        actionDetail = "Unseal your pick privately. Your wallet may ask for a signature.";
+        primary = walletAction({
+          label: myPick.isFetching ? "Checking your door…" : myPick.isError ? "Retry private check" : "Check my door",
+          onClick: checkMyDoor,
+          disabled: myPick.isFetching || !canDecryptResult,
+        });
+        secondary = replay;
+      } else if (myResultDoor === result.winDoor) {
+        actionTitle = "You found the odd door";
+        actionDetail = `Your share is ${eth(result.share)}. Claiming publishes your win.`;
+        primary = walletAction({ label: "Claim your share", onClick: claim });
+        secondary = replay;
+      } else {
+        actionTitle = "Your door stayed sealed";
+        actionDetail = `You picked ${VAULT_DOORS[myResultDoor]?.name ?? "a different door"}.`;
+      }
+    }
+    if (finishedResult && !isConnected) {
+      secondary = { label: "Connect wallet to check entry", onClick: connectWallet, disabled: isConnecting || isReconnecting };
+    }
+  } else if (!current) {
+    actionTitle = readFailed ? "Live vault unavailable" : "Opening the vault";
+    actionDetail = readFailed
+      ? "The Sepolia round couldn’t be reached. Try again or enter practice."
+      : selectedName ? `${selectedName} is selected. You can seal it once the live round loads.` : "Explore the doors while the live round loads.";
+    primary = readFailed ? { label: "Try again", onClick: () => void refresh() } : { label: "Loading round…", disabled: true };
+    if (readFailed && onPractice) secondary = { label: "Enter practice", onClick: onPractice };
+  } else if (current.status === Status.Resolving || expired || full) {
+    phase = "reveal";
+    highlight = joinedCurrent ? sealedDoor ?? null : null;
+    const canReveal = current.players >= minPlayers;
+    title = canReveal ? "The vault is sealed." : "The round has ended.";
+    description = canReveal
+      ? "All picks are locked. The reveal opens the door with the fewest entries."
+      : `The round ended with fewer than ${minPlayers} players. Entries become refundable after it closes.`;
+    actionTitle = current.status === Status.Resolving ? "The reveal has begun" : canReveal ? "Ready to reveal" : "Close the round";
+    actionDetail = canReveal
+      ? "Watch for the reveal or confirm it from your wallet."
+      : "Watch for the round to close or confirm it from your wallet.";
+    primary = walletAction({
+      label: current.status === Status.Resolving ? "Finish reveal" : canReveal ? "Reveal the odd door" : "Close the round",
+      onClick: reveal,
+    });
+  } else if (joinedCurrent) {
+    phase = "seal";
+    highlight = sealedDoor ?? null;
+    const sealedName = sealedDoor == null ? undefined : VAULT_DOORS[sealedDoor]?.name;
+    title = "Your door is sealed.";
+    description = "Your pick stays encrypted. Watch for the reveal when the clock runs out.";
+    actionTitle = sealedName ? `${sealedName} is sealed` : "Your entry is sealed";
+    actionDetail = "Only the winning door opens.";
+    primary = { label: "Waiting for the reveal", disabled: true };
+  } else if (selectedName) {
+    actionTitle = `${selectedName} selected`;
+    actionDetail = !isConnected
+      ? `Connect your wallet to seal this door. Entry is ${eth(ENTRY)} on Sepolia, plus network fees.`
+      : chainId !== sepolia.id
+        ? `Switch networks to seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`
+        : `Seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`;
+    primary = walletAction({ label: "Seal this door", onClick: join });
+  }
+
+  let timeDisplay = current ? clock(timeLeft ?? roundDuration) : "—";
+  if (viewingResult) {
+    if (result?.status === Status.Cancelled) timeDisplay = "Cancelled";
+    else timeDisplay = finishedResult ? "Complete" : "—";
+  } else if (phase === "reveal") {
+    timeDisplay = "Closed";
+  }
+  const stats = [
+    {
+      label: viewingResult || phase === "reveal" ? "Round" : "Time left",
+      value: timeDisplay,
+      icon: "clock" as const,
+      detail: !viewingResult && current && timeLeft === null ? "Starts on first entry" : undefined,
+    },
+    { label: "Players", value: displayRound ? `${displayRound.players} / ${maxPlayers}` : "—", icon: "players" as const },
+    { label: "Prize", value: displayRound ? eth(displayRound.pot) : "—", icon: "pot" as const },
+  ];
+
+  const message = error ?? (viewingResult && myPick.isError && myResultDoor === null ? errorText(myPick.error) : null);
+  if (busy) primary = { label: busy, disabled: true };
 
   return (
-    <div className={`stage${webgl === false ? " no3d" : ""}`}>
-      {webgl && (
-        <DoorScene
-          doors={DOORS}
-          selected={highlight}
-          sealed={sealed}
-          winner={winner}
-          winCount={winner !== null ? (last?.winCount ?? null) : null}
-          players={players}
-          interactive={openForPicks && !busy}
-          onSelect={select}
-        />
-      )}
-
-      <header className="hud">
-        <div className="brand">
-          <h1>Odd Door</h1>
-          <p>
-            Pick the door nobody else picks. Picks and tallies stay encrypted with Zama FHE; only the winning door is revealed.
-          </p>
-        </div>
-        <div className="right">
-          <div className="stats">
-            <div className={`stat${!showResult && timeLeft !== null && timeLeft <= 10 ? " urgent" : ""}`}>
-              <b>{showResult ? "done" : clock}</b>
-              <span>Time left</span>
-            </div>
-            <div className="stat">
-              <b>{players}</b>
-              <span>Players</span>
-            </div>
-            <div className="stat">
-              <b>{eth(pot)}</b>
-              <span>Pot</span>
-            </div>
+    <>
+      <HeaderControl>
+        {isConnected && address ? (
+          <GameButton
+            tone="quiet"
+            className="game-wallet-chip"
+            title="Disconnect wallet"
+            aria-label={`Disconnect wallet ${short(address)}`}
+            data-state={chainId === sepolia.id ? "connected" : "wrong-network"}
+            disabled={!!busy}
+            onClick={() => disconnect.mutate()}
+          >
+            {short(address)}
+          </GameButton>
+        ) : (
+          <span className="game-wallet-chip" data-state="disconnected" role="status">
+            {isConnecting || isReconnecting ? "Linking wallet…" : "Wallet unlinked"}
+          </span>
+        )}
+      </HeaderControl>
+      <Arena
+        eyebrow={viewingResult ? "Round chronicle" : roundLabel === undefined ? "Live vault" : `Live vault · Round ${roundLabel}`}
+        title={title}
+        description={description}
+        phase={phase}
+        stats={stats}
+        selected={highlight}
+        winner={winner}
+        onSelect={(canPick || canPreview) && !busy ? select : undefined}
+        actionTitle={actionTitle}
+        actionDetail={actionDetail}
+        actions={(
+          <div className="game-live-actions" aria-live="polite">
+            {primary && <GameButton onClick={primary.onClick} disabled={primary.disabled}>{primary.label}</GameButton>}
+            {secondary && !busy && <GameButton tone="secondary" onClick={secondary.onClick}>{secondary.label}</GameButton>}
           </div>
-          {isConnected && address && (
-            <button type="button" className="wallet" onClick={() => disconnect.mutate()} title="Disconnect">
-              {short(address)} · round {String(showResult ? prev : r)}
-            </button>
-          )}
-        </div>
-      </header>
-
-      <footer className="dock">
-        <p className={`status${error ? " error" : ""}`} role="status" aria-live="polite">
-          {error ?? status}
-        </p>
-        <DoorCards doors={DOORS} selected={highlight} sealed={sealed} winner={winner} interactive={openForPicks && !busy} onSelect={select} />
-        <div className="actions">
-          <button type="button" className="primary" onClick={primary.onClick} disabled={primary.disabled || !primary.onClick}>
-            {primary.label}
-          </button>
-          {!busy &&
-            extra.map((x) => (
-              <button key={x.label} type="button" className="secondary" onClick={x.onClick}>
-                {x.label}
-              </button>
-            ))}
-        </div>
-        {note && <p className="note">{note}</p>}
-        <p className="note">
-          <a href={`${EXPLORER}/address/${ODDDOOR_ADDRESS}`} target="_blank" rel="noreferrer">
-            Contract {short(ODDDOOR_ADDRESS)}
-          </a>
-        </p>
-        <p className="note fallback-note">3D isn&apos;t available on this device, so the doors are shown as flat cards.</p>
-      </footer>
-    </div>
+        )}
+        notice={message && <p className="game-error" role="alert">{message}</p>}
+      >
+        {latestResult !== undefined && (
+          <nav className="game-history" aria-label="Round chronicle">
+            {!viewingResult && (
+              <GameButton tone="quiet" disabled={!!busy} onClick={() => viewRound(latestResult)}>Round chronicle</GameButton>
+            )}
+            {viewingResult && resultId !== undefined && (
+              <>
+                <GameButton tone="quiet" className="game-chronicle-arrow" aria-label="Older round" disabled={!!busy || resultId === 0n} onClick={() => viewRound(resultId - 1n)}>
+                  <span aria-hidden="true">←</span>
+                </GameButton>
+                <span className="game-chronicle-round" aria-live="polite">Round {resultId.toString()}</span>
+                <GameButton tone="quiet" className="game-chronicle-arrow" aria-label="Newer round" disabled={!!busy || resultId >= latestResult} onClick={() => viewRound(resultId + 1n)}>
+                  <span aria-hidden="true">→</span>
+                </GameButton>
+              </>
+            )}
+          </nav>
+        )}
+      </Arena>
+    </>
   );
 }

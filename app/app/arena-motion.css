@@ -1,0 +1,231 @@
+.vault-doors .vault-door-object {
+  position: absolute;
+  inset: auto 0 0;
+  width: min(100%, calc(var(--door-art-height) * 356 / 620));
+  aspect-ratio: 356 / 620;
+  margin-inline: auto;
+  transition: transform 260ms cubic-bezier(.16, .85, .32, 1), opacity 320ms ease, filter 320ms ease;
+}
+
+.vault-doors .vault-door-art {
+  animation: door-arrive 440ms cubic-bezier(.2, .7, .28, 1) var(--door-arrival-delay, 0ms) both;
+}
+
+.vault-doors .vault-door-marker {
+  position: absolute;
+  bottom: 2%;
+  left: 15%;
+  width: 70%;
+  height: 11%;
+  border: 1px solid var(--door-color);
+  border-radius: 50%;
+  background: radial-gradient(ellipse, color-mix(in srgb, var(--door-color) 26%, transparent), transparent 72%);
+  box-shadow: 0 0 13px color-mix(in srgb, var(--door-color) 52%, transparent);
+  opacity: 0;
+  transform: scale(.88);
+  transition: opacity 240ms ease, transform 275ms cubic-bezier(.18, .78, .24, 1);
+}
+
+.vault-doors .vault-door-object img {
+  object-fit: fill;
+}
+
+.vault-doors button.vault-door:disabled {
+  cursor: default;
+}
+
+.vault-doors button.vault-door:focus-visible .vault-door-object {
+  transform: translateY(-4px);
+}
+
+@media (hover: hover) {
+  .vault-doors button.vault-door:enabled:hover .vault-door-object {
+    transform: translateY(-4px);
+    filter: brightness(1.09);
+  }
+}
+
+.vault-arena[data-phase="choose"] .vault-doors [data-picked="true"] .vault-door-object {
+  transform: translateY(-7px);
+  filter: brightness(1.12);
+}
+
+.vault-arena[data-phase="choose"] .vault-doors [data-picked="true"] .vault-door-marker {
+  opacity: .9;
+  transform: scale(1.03);
+}
+
+.vault-doors [data-picked="true"] .vault-door-light {
+  opacity: .84;
+  transform: scale(1.16);
+}
+
+.vault-arena[data-phase="choose"] .vault-doors button.vault-door:enabled:active .vault-door-object {
+  transform: translateY(-2px);
+}
+
+.vault-arena[data-phase="seal"] .vault-doors [data-picked="true"] .vault-door-object {
+  animation: door-seat 410ms cubic-bezier(.2, .7, .3, 1) both;
+}
+
+.vault-arena[data-phase="seal"] .vault-doors [data-picked="true"] .vault-door-marker {
+  opacity: .46;
+  transform: scale(.95);
+}
+
+.vault-doors .vault-door-latch {
+  position: absolute;
+  left: 50%;
+  top: 51%;
+  width: 27%;
+  aspect-ratio: 1;
+  border: 1px solid color-mix(in srgb, var(--door-color) 68%, #35251b);
+  border-radius: 50%;
+  background: radial-gradient(circle at 37% 15%, #514431, #191915 68%);
+  box-shadow: 0 2px 7px #000c, inset 0 0 0 2px #211c16, inset 0 0 0 3px #9d81508c;
+  transform: translate(-50%, -50%);
+  animation: door-latch 450ms cubic-bezier(.3, .77, .24, 1) both;
+}
+
+.vault-doors .vault-door-latch::before,
+.vault-doors .vault-door-latch::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+}
+
+.vault-doors .vault-door-latch::before {
+  top: 22%;
+  width: 31%;
+  height: 32%;
+  border: max(1px, .11vw) solid #d7b889;
+  border-radius: 45% 45% 0 0;
+}
+
+.vault-doors .vault-door-latch::after {
+  top: 46%;
+  width: 42%;
+  height: 30%;
+  border-radius: 1px;
+  background: #c6a674;
+  box-shadow: inset 0 -1px 1px #6f5032;
+}
+
+.vault-doors[data-revealed="true"] [data-winner="false"] .vault-door-object {
+  opacity: .56;
+  filter: saturate(.65);
+}
+
+.vault-doors [data-winner="true"] .vault-door-object {
+  /* The inner arch is consistent in all five door sprites. */
+  --door-aperture: polygon(
+    50% 24.8%, 60% 28%, 68% 32.5%, 73% 38%, 76% 44%, 76% 85.25%,
+    24% 85.25%, 24% 44%, 27% 38%, 32% 32.5%, 40% 28%
+  );
+}
+
+.vault-doors [data-winner="true"] .vault-door-light {
+  opacity: 1;
+  transform: scale(1.24);
+}
+
+.vault-doors .vault-door-opening,
+.vault-doors .vault-door-leaves {
+  position: absolute;
+  inset: 0;
+  clip-path: var(--door-aperture);
+}
+
+.vault-doors .vault-door-opening {
+  background:
+    linear-gradient(90deg, #150f0ccf 25%, transparent 43% 57%, #150f0ccf 75%),
+    radial-gradient(ellipse at 50% 81%, #fff1b8 5%, color-mix(in srgb, var(--door-color) 67%, #c69c48) 39%, #523824 65%, #231b16 78%);
+  animation: door-opening-light 800ms ease-out both;
+}
+
+.vault-doors .vault-door-leaves::before,
+.vault-doors .vault-door-leaves::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--door-reveal-art) center / 100% 100% no-repeat;
+  filter: brightness(.74);
+  transform: perspective(280px) rotateY(var(--door-hinge-angle));
+  animation: door-leaf-open 870ms cubic-bezier(.4, 0, .16, 1) both;
+}
+
+.vault-doors .vault-door-leaves::before {
+  --door-hinge-angle: 72deg;
+  clip-path: inset(0 49.8% 0 0);
+  transform-origin: 24% 50%;
+}
+
+.vault-doors .vault-door-leaves::after {
+  --door-hinge-angle: -72deg;
+  clip-path: inset(0 0 0 49.8%);
+  transform-origin: 76% 50%;
+}
+
+.vault-doors .vault-door-spill {
+  position: absolute;
+  inset: auto 3% 4% 3%;
+  z-index: 1;
+  height: 24%;
+  background: radial-gradient(ellipse at 50% 60%, #fff1b87c, color-mix(in srgb, var(--door-color) 48%, transparent) 27%, transparent 71%);
+  opacity: .68;
+  pointer-events: none;
+  animation: door-floor-light 900ms ease-out both;
+}
+
+.vault-doors [data-winner="true"] .vault-door-tag {
+  animation: door-tag-arrive 250ms ease-out 400ms both;
+}
+
+@keyframes door-arrive {
+  from { opacity: .28; transform: translateY(11px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes door-seat {
+  0% { transform: translateY(-7px); }
+  49% { transform: translateY(1px); }
+  71% { transform: translateY(-1px); }
+  100% { transform: none; }
+}
+
+@keyframes door-latch {
+  0% { opacity: 0; transform: translate(-50%, -65%) scale(1.15); }
+  63% { opacity: 1; transform: translate(-50%, -50%) scale(.94); }
+  100% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+@keyframes door-leaf-open {
+  0%, 16% { filter: brightness(1); transform: none; }
+  38% { filter: brightness(.88); transform: perspective(280px) rotateY(calc(var(--door-hinge-angle) / 3)); }
+  100% { filter: brightness(.74); transform: perspective(280px) rotateY(var(--door-hinge-angle)); }
+}
+
+@keyframes door-opening-light {
+  0% { opacity: 0; }
+  48%, 100% { opacity: 1; }
+}
+
+@keyframes door-floor-light {
+  0%, 18% { opacity: 0; transform: scale(.6); }
+  65% { opacity: .93; transform: scale(1.03); }
+  100% { opacity: .68; transform: none; }
+}
+
+@keyframes door-tag-arrive {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .vault-doors *, .vault-doors *::before, .vault-doors *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+  .vault-doors .vault-door-object { transform: none !important; }
+}
