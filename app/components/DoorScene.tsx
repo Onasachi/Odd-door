@@ -261,7 +261,8 @@ function Door({ index, n, R, shared, mine, sealed, won, winCount, hovered, calm 
       </sprite>
       <mesh geometry={shared.ringG} material={mats.ring} rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.03, 1.05]} />
       <mesh geometry={shared.spillG} material={mats.spill} position={[0, 0.025, 0.05]} />
-      <pointLight ref={light} color={0xffd28a} intensity={0} distance={11} decay={2} position={[0, 1.6, 0.9]} />
+      {/* decay 1 approximates the prototype's legacy (non-physical) falloff near the door */}
+      <pointLight ref={light} color={0xffd28a} intensity={0} distance={11} decay={1} position={[0, 1.6, 0.9]} />
       {resultTex && (
         <sprite ref={result} position={[0, 4.0, 0.2]} scale={[2, 0.5, 1]}>
           <spriteMaterial map={resultTex} transparent opacity={0} depthWrite={false} />
@@ -438,6 +439,9 @@ export default function DoorScene({ doors = 5, selected, sealed, winner, winCoun
   return (
     <Canvas
       className="scene"
+      // Match the approved r128 prototype: no colour management, no tone mapping, sRGB output.
+      legacy
+      flat
       dpr={[1, 2]}
       gl={{ antialias: true, alpha: true }}
       camera={{ fov: 38, near: 0.1, far: 200 }}
