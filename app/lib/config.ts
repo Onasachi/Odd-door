@@ -1,0 +1,17 @@
+import type { Address } from "viem";
+
+/** OddDoor on Sepolia (contracts/deployments/sepolia/OddDoor.json). */
+export const ODDDOOR_ADDRESS = (process.env.NEXT_PUBLIC_ODDDOOR_ADDRESS ??
+  "0x7FbA520d7C7935300B750a64eaBBc77Af1500411") as Address;
+
+export const SEPOLIA_RPC_URL =
+  process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
+
+export const DOORS = 5;
+export const EXPLORER = "https://sepolia.etherscan.io";
+
+/** Round status, as in OddDoor.Status. */
+export const Status = { Open: 0, Resolving: 1, Settled: 2, Cancelled: 3 } as const;
+
+/** One colour per door, same palette as the approved prototype. */
+export const DOOR_COLORS = ["#e4572e", "#f2b134", "#3fa796", "#4c7bd9", "#b565d8", "#e87ea1", "#8fc24a", "#f28c38", "#52c3d6"];
