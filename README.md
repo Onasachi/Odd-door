@@ -1,5 +1,7 @@
 # Odd Door
 
+[![CI](https://github.com/Onasachi/Odd-door/actions/workflows/ci.yml/badge.svg)](https://github.com/Onasachi/Odd-door/actions/workflows/ci.yml)
+
 **Pick the door nobody else picks.** A confidential minority game on Sepolia, built with Zama FHE for the Zama Developer Program Season 5 (Confidential Gaming).
 
 Every player pays a fixed entry and secretly picks one of five doors. The least-picked door that has at least one pick wins, and everyone on it splits the pot. Picks and the five door tallies stay encrypted for good; only the winning door and how many picked it are ever revealed.
@@ -59,15 +61,27 @@ refund(r)          cancelled rounds only
 
 `FHE.checkSignatures` does not stop replays, so `finalizeRound` is guarded by the round status and `claim` by a `claimed` flag.
 
-### Measured HCU (Hardhat FHEVM mock, `computeTransactionHCU`)
+### Measured HCU
 
-| Transaction | HCU | Longest chain |
+Computed from transaction receipts with the FHEVM plugin's `computeTransactionHCU`.
+
+| Transaction | HCU | Longest chain | Where |
+| --- | --- | --- | --- |
+| `join` | 740,320 | 148,032 | Sepolia, [tx](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) (first join of a round; later joins 740,160) |
+| `resolve` | 2,402,416 | 985,000 | Hardhat mock |
+| `requestClaim` | 55,000 | 55,000 | Hardhat mock |
+
+The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest chain, so even `resolve` uses about 12% of the budget.
+
+## Status
+
+| Check | Where | Result |
 | --- | --- | --- |
-| `join` | 740,320 | 148,032 |
-| `resolve` | 2,402,416 | 985,000 |
-| `requestClaim` | 55,000 | 55,000 |
-
-The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest chain.
+| 43 contract tests (rules, privacy, proofs, replays, payouts, dust, reentrancy, HCU) | Hardhat mock, CI | Passing |
+| Encrypted `join` through Zama's relayer | Sepolia | [Done](https://sepolia.etherscan.io/tx/0x648aa2493abd50c096c11fd12972d57e8e58e2e022bccadc99967a2fb652bc85) |
+| Cancelled round (1 player) and `refund` | Sepolia | [resolve](https://sepolia.etherscan.io/tx/0x771065c34727406478305aa5faf332196c6a83cd62f80f2cd39ff31faca59525), [refund](https://sepolia.etherscan.io/tx/0x24378ab93bbcb37d04875754ac6e58e0bc62015f197528fb48fff2687e29b738) |
+| Keeper: resolve, public decryption, `finalizeRound`; then `odd:claim` | Local Hardhat node | Winner paid, second claim reverts |
+| Full round with 3+ wallets (public decryption and claim) | Sepolia | Next: needs funded demo wallets |
 
 ## Repo layout
 
@@ -96,7 +110,7 @@ Deploy and play on Sepolia (put `DEPLOYER_KEY` in `contracts/.env`, see `.env.ex
 ```bash
 npx hardhat deploy --network sepolia --tags OddDoor     # ROUND_SECS=120 by default
 npx hardhat --network sepolia odd:status
-npx hardhat --network sepolia odd:join --door 3          # --wallet N uses DEMO_KEYS[N]
+npx hardhat --network sepolia odd:join --door 3          # --wallet N uses DEMO_KEYS[N]; --signer N a local account
 npx hardhat --network sepolia odd:resolve                # resolve + public decrypt + finalize
 npx hardhat --network sepolia odd:claim --round 0
 npx hardhat --network sepolia odd:refund --round 0
@@ -117,6 +131,10 @@ npm run dev            # http://localhost:3000, MetaMask on Sepolia
 ```
 
 `NEXT_PUBLIC_ODDDOOR_ADDRESS` overrides the contract address; `NEXT_PUBLIC_SEPOLIA_RPC_URL` the RPC.
+
+The round screen reads the live contract every 3 seconds. Tap a door, then Confirm: the app encrypts the door in the browser and sends `join` with the entry. When the timer ends, "Reveal the odd door" runs `resolve`, waits for public decryption and sends `finalizeRound` (or the keeper does it). "Check my door" decrypts your own pick on your device after one signature, only when you tap it, and winners then see "Claim your share".
+
+In development, [`/preview`](http://localhost:3000/preview) steps the 3D scene through every state (idle, selected, sealed, reveal, 5/7/9 doors, 5/50 players, 2D fallback) without a wallet. It is not served in production.
 
 ## What's next
 
