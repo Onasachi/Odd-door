@@ -754,6 +754,18 @@ a.game-button:is(:hover, :focus-visible)::after,
   padding-inline: .65rem;
   white-space: nowrap;
 }
+.game-wallet-group { display: inline-flex; align-items: center; gap: .3rem; }
+.game-wallet-icon {
+  width: .82rem;
+  height: .82rem;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.vault-wallet-slot .game-wallet-disconnect { padding-inline: .45rem; }
 
 .vault-notices { width: min(100%, 1080px); }
 .game-error {

@@ -4,7 +4,7 @@
 
 **Pick the door nobody else picks.** Odd Door is a confidential minority game on Ethereum Sepolia, built with Zama's FHEVM for the Zama Developer Program Season 5 (Confidential Gaming).
 
-**Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. The live tables need a wallet with a little Sepolia ETH.
+**Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. For the live tables, sign in with Google or email and add a little Sepolia ETH to the wallet that creates.
 
 Each round, every player pays 0.001 Sepolia ETH and secretly picks one of five doors. When the timer runs out, the least-picked door that has at least one pick wins, and everyone on it splits the pot. The picks and the five door tallies are encrypted on-chain and stay encrypted for good. The only things ever revealed are the winning door and how many players chose it.
 
@@ -66,9 +66,9 @@ Practice follows the contract's rules, tie-break included. Nothing goes on-chain
 
 ### A live round
 
-You need a browser wallet such as MetaMask on Sepolia, with a little Sepolia ETH from a faucet: 0.001 for the entry plus gas.
+You sign in with Google or email ([Web3Auth](https://docs.metamask.com/embedded-wallets/), MetaMask's embedded wallets), which gives you a wallet in the page with no extension. It needs a little Sepolia ETH: 0.001 for the entry plus gas. The app doesn't connect browser wallet extensions: MetaMask's site scanner flags new sites such as this one, so connecting MetaMask showed a phishing warning.
 
-1. **Enter the vault** and **Connect wallet** (top right, or the main button once you choose a door). Pick **Google or email** to sign in without a wallet extension, or pick your browser wallet from the list. A wallet made by signing in starts empty: the app shows its address and a link to a free Sepolia faucet. If the wallet is on another network, the app offers **Switch to Sepolia**.
+1. **Enter the vault** and **Sign in** (top right, or the main button once you choose a door). A new wallet starts empty, so the app shows **Add Sepolia ETH to play**, with **Copy wallet address** and a link to a free faucet. You can also send Sepolia ETH from a wallet you already have. Click your address in the top right to copy it at any time; the icon next to it signs you out.
 2. **Choose a door**: click or tap it, use its button, or press 1 to 5.
 3. **Seal this door.** The app encrypts your pick in the browser with Zama's SDK and sends it with the 0.001 ETH entry in one `join` transaction. Your door never leaves your device unencrypted. The app also remembers it in this browser, so it can show you your own pick.
 4. **Wait for the close.** The 5-minute timer starts with the round's first entry, and anyone can join until it runs out. If the round is a minute from closing with fewer than 3 players, [house players](#house-players) join to make 3.
@@ -83,7 +83,7 @@ The Round chronicle steps back through earlier rounds, so you can check a pick o
 
 **Quick match** is the same live game at a second table: its own copy of the contract, with 1-minute rounds. It's there so one person can play a whole round, or try the game in a few minutes.
 
-1. Choose **Quick match** in the lobby, then connect, choose a door and **Seal this door**, as in the vault.
+1. Choose **Quick match** in the lobby, then sign in, choose a door and **Seal this door**, as in the vault.
 2. Within seconds, two [house players](#house-players) join to make 3. They pick at random, sealed like you, and pay the same entry.
 3. A minute after your entry the round closes, and the winning door is revealed within a minute.
 4. **Check my door** and **Claim your share** work as in the vault.
@@ -297,7 +297,7 @@ npx hardhat run ../scripts/keeper.ts --network sepolia
 
 ## Run it yourself
 
-You need Node 22 (Hardhat 2 doesn't support Node 23) and npm. To play on Sepolia, you need a browser wallet with Sepolia ETH; to deploy or run the keeper, a funded private key in `contracts/.env`.
+You need Node 22 (Hardhat 2 doesn't support Node 23) and npm. To play on Sepolia, you need a Google account or an email address, and a little Sepolia ETH; to deploy or run the keeper, a funded private key in `contracts/.env`.
 
 ### Contracts
 
@@ -363,10 +363,10 @@ npm run build      # production build; every page is static
 | `NEXT_PUBLIC_ODDDOOR_ADDRESS` | Vault contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_QUICK_ADDRESS` | Quick-match contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Sepolia RPC endpoint. Default: `https://ethereum-sepolia-rpc.publicnode.com` |
-| `NEXT_PUBLIC_WEB3AUTH_CLIENT_ID` | Client ID of the Web3Auth (MetaMask Embedded Wallets) project behind **Google or email**. Public by design. Default: the project this repo uses. Set it to an empty value to turn sign-in off |
+| `NEXT_PUBLIC_WEB3AUTH_CLIENT_ID` | Client ID of the Web3Auth (MetaMask Embedded Wallets) project behind **Google or email**. Public by design. Default: the project this repo uses. Set it to an empty value to turn sign-in off and offer browser wallet extensions instead |
 | `NEXT_PUBLIC_WEB3AUTH_NETWORK` | That project's environment: `sapphire_devnet` (default) or `sapphire_mainnet` |
 
-Sign-in with Google or email works only on domains in the Web3Auth project's allowlist (MetaMask developer dashboard, Project Settings, Domains); `localhost` works on devnet without it. The SDK loads only when a player chooses that option.
+Sign-in with Google or email works only on domains in the Web3Auth project's allowlist (MetaMask developer dashboard, Project Settings, Domains); `localhost` works on devnet without it. The SDK loads only when a player signs in, or to restore an earlier sign-in.
 
 To host it on Vercel, import the repo and set the project's Root Directory to `app`. The variables above are optional, because the defaults are the live contracts. Never give a hosting service the keeper's keys: the keeper runs on its own (see [deploy/README.md](deploy/README.md)).
 

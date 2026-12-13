@@ -110,6 +110,8 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const [choosingWallet, setChoosingWallet] = useState(false);
   const [copied, setCopied] = useState(false);
   const wallets = useMemo(() => walletOptions(connectors), [connectors]);
+  const signIn = wallets.some((wallet) => wallet.id === WEB3AUTH_CONNECTOR_ID);
+  const connectLabel = signIn ? "Sign in" : "Connect wallet";
   const { data: balance } = useBalance({
     address,
     chainId: sepolia.id,
@@ -265,7 +267,7 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   });
 
   const walletAction = (action: Action): Action => {
-    if (!isConnected) return { label: "Connect wallet", onClick: connectWallet, disabled: isConnecting || isReconnecting };
+    if (!isConnected) return { label: connectLabel, onClick: connectWallet, disabled: isConnecting || isReconnecting };
     if (chainId !== sepolia.id) return { label: "Switch to Sepolia", onClick: switchNetwork };
     return action;
   };
@@ -436,7 +438,7 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
       }
     }
     if (finishedResult && !isConnected) {
-      secondary = { label: "Connect wallet to check entry", onClick: connectWallet, disabled: isConnecting || isReconnecting };
+      secondary = { label: `${connectLabel} to check entry`, onClick: connectWallet, disabled: isConnecting || isReconnecting };
     }
   } else if (!current) {
     actionTitle = readFailed ? "Live vault unavailable" : "Opening the vault";
@@ -472,15 +474,18 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
       ? `House players are joining to make ${minPlayers}.`
       : "Only the winning door opens.";
     primary = { label: "Waiting for the reveal", disabled: true };
-  } else if (selectedName) {
-    actionTitle = `${selectedName} selected`;
-    actionDetail = !isConnected
-      ? `Connect your wallet to seal this door. Entry is ${eth(ENTRY)} on Sepolia, plus network fees.`
-      : chainId !== sepolia.id
-        ? `Switch networks to seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`
-        : `Seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`;
-    primary = walletAction({ label: "Seal this door", onClick: join });
-    // A wallet made by signing in with Google or email starts empty.
+  } else {
+    // The round is open and this wallet has no door in it yet.
+    if (selectedName) {
+      actionTitle = `${selectedName} selected`;
+      actionDetail = !isConnected
+        ? `${signIn ? "Sign in" : "Connect your wallet"} to seal this door. Entry is ${eth(ENTRY)} on Sepolia, plus network fees.`
+        : chainId !== sepolia.id
+          ? `Switch networks to seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`
+          : `Seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`;
+      primary = walletAction({ label: "Seal this door", onClick: join });
+    }
+    // A wallet made by signing in with Google or email starts empty: show how to fund it straight away.
     if (isConnected && chainId === sepolia.id && address && balance && balance.value < ENTRY) {
       actionTitle = "Add Sepolia ETH to play";
       actionDetail = `Your wallet ${short(address)} holds ${eth(balance.value)}. Entry is ${eth(ENTRY)}, plus network fees. Send it test ETH, or get some free.`;
@@ -521,22 +526,40 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     <>
       <HeaderControl>
         {isConnected && address ? (
-          <GameButton
-            tone="quiet"
-            className="game-wallet-chip"
-            title="Disconnect wallet"
-            aria-label={`Disconnect wallet ${short(address)}`}
-            data-state={chainId === sepolia.id ? "connected" : "wrong-network"}
-            disabled={!!busy}
-            onClick={() => disconnect.mutate()}
-          >
-            {short(address)}
-          </GameButton>
+          <span className="game-wallet-group">
+            <GameButton
+              tone="quiet"
+              className="game-wallet-chip"
+              title={`Copy ${address}`}
+              aria-label={copied ? "Wallet address copied" : `Copy wallet address ${address}`}
+              data-state={chainId === sepolia.id ? "connected" : "wrong-network"}
+              onClick={copyAddress}
+            >
+              {copied ? "Copied" : short(address)}
+              <svg className="game-wallet-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+                <path d="M10.5 3.5V3A1.5 1.5 0 0 0 9 1.5H4A1.5 1.5 0 0 0 2.5 3v5A1.5 1.5 0 0 0 4 9.5h.5" />
+              </svg>
+            </GameButton>
+            <GameButton
+              tone="quiet"
+              className="game-wallet-chip game-wallet-disconnect"
+              title={signIn ? "Sign out" : "Disconnect wallet"}
+              aria-label={signIn ? "Sign out" : "Disconnect wallet"}
+              disabled={!!busy}
+              onClick={() => disconnect.mutate()}
+            >
+              <svg className="game-wallet-icon" viewBox="0 0 16 16" aria-hidden="true">
+                <path d="M6.5 2.5h-3a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h3" />
+                <path d="m10.5 11 3-3-3-3M13.5 8h-7" />
+              </svg>
+            </GameButton>
+          </span>
         ) : isConnecting || isReconnecting ? (
-          <span className="game-wallet-chip" data-state="disconnected" role="status">Linking wallet…</span>
+          <span className="game-wallet-chip" data-state="disconnected" role="status">{signIn ? "Signing in…" : "Linking wallet…"}</span>
         ) : (
           <GameButton tone="quiet" className="game-wallet-chip" data-state="disconnected" disabled={!!busy} onClick={connectWallet}>
-            Connect wallet
+            {connectLabel}
           </GameButton>
         )}
       </HeaderControl>

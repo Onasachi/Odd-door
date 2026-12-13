@@ -15,9 +15,13 @@ import { web3Auth } from "@/lib/web3auth";
 
 export const wagmiConfig = createConfig({
   chains: [sepolia],
+  // Players sign in with Google or email (Web3Auth). Browser wallet extensions are left out: MetaMask's
+  // site scanner flags the game's new addresses, so connecting MetaMask showed a phishing warning.
+  // Without a Web3Auth client ID, the app falls back to browser wallets.
   connectors: WEB3AUTH_CLIENT_ID
-    ? [injected(), web3Auth({ clientId: WEB3AUTH_CLIENT_ID, network: WEB3AUTH_NETWORK, rpcUrl: SEPOLIA_RPC_URL })]
+    ? [web3Auth({ clientId: WEB3AUTH_CLIENT_ID, network: WEB3AUTH_NETWORK, rpcUrl: SEPOLIA_RPC_URL })]
     : [injected()],
+  multiInjectedProviderDiscovery: !WEB3AUTH_CLIENT_ID,
   transports: { [sepolia.id]: http(SEPOLIA_RPC_URL) },
   // Defer store hydration until after render when switching game modes.
   ssr: true,
