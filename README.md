@@ -4,6 +4,8 @@
 
 **Pick the door nobody else picks.** Odd Door is a confidential minority game on Ethereum Sepolia, built with Zama's FHEVM for the Zama Developer Program Season 5 (Confidential Gaming).
 
+> **This project is not audited, endorsed or operated by Zama. Use at your own risk.**
+
 **Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. For the live tables, sign in with Google or email: the game sends your new wallet free test ETH.
 
 Each round, every player pays 0.001 Sepolia ETH and secretly picks one of five doors. When the timer runs out, the least-picked door that has at least one pick wins, and everyone on it splits the pot. The picks and the five door tallies are encrypted on-chain and stay encrypted for good. The only things ever revealed are the winning door and how many players chose it.

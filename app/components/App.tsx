@@ -12,6 +12,9 @@ import { useVaultAudio, VaultAudioProvider } from "./VaultAudio";
 
 const LiveGame = dynamic(() => import("./ClientRoot"), { ssr: false, loading: LiveLoading });
 
+// Required by the Zama Developer Program for every submission, in the app and in the README.
+const DISCLAIMER = "This project is not audited, endorsed or operated by Zama. Use at your own risk.";
+
 type Mode = "lobby" | "live" | "quick" | "practice";
 
 /** The live table each live mode plays at. */
@@ -175,6 +178,7 @@ function Vault() {
               <MenuChoice dialog onClick={() => openPanel("rules")}>Rulebook</MenuChoice>
             </div>
             <SoundToggle />
+            <p className="lobby-disclaimer">{DISCLAIMER}</p>
           </div>
         </main>
 
@@ -222,6 +226,7 @@ function Vault() {
               </ol>
               <p className="vault-dialog-note">A live round needs three players. If it is a minute from closing with fewer, house players join at random doors to make up the numbers. A round that still closes short cancels, and entrants can reclaim their entry.</p>
               <p className="vault-dialog-note">Quick match is the same game at its own table, with one-minute rounds. House players join as soon as you seal, so you can play a full round alone.</p>
+              <p className="vault-dialog-note">{DISCLAIMER}</p>
               <div className="vault-dialog-options" onKeyDown={moveMenuFocus}>
                 <MenuChoice main onClick={inLobby ? closeDialog : () => openPanel("menu")}>Back</MenuChoice>
               </div>
