@@ -4,6 +4,17 @@ import type { Address } from "viem";
 export const ODDDOOR_ADDRESS = (process.env.NEXT_PUBLIC_ODDDOOR_ADDRESS ??
   "0x4bb38063677DD1cd72f5f372e0E5c00Ab52E2241") as Address;
 
+/** The same contract with 1-minute rounds, for the quick match (contracts/deployments/sepolia/OddDoorQuick.json). */
+export const QUICK_ADDRESS = (process.env.NEXT_PUBLIC_QUICK_ADDRESS ??
+  "0x366473f3C822EF83EA34F616398085515c22f57D") as Address;
+
+/** The live tables: the 5-minute vault, and the quick match that house players join as soon as you seal. */
+export type LiveTableId = "vault" | "quick";
+export const LIVE_TABLES: Record<LiveTableId, { address: Address; name: string }> = {
+  vault: { address: ODDDOOR_ADDRESS, name: "Live vault" },
+  quick: { address: QUICK_ADDRESS, name: "Quick match" },
+};
+
 export const SEPOLIA_RPC_URL =
   process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
 

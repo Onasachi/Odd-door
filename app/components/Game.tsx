@@ -1,16 +1,15 @@
 "use client";
 
 import { useDecryptPublicValues, useDecryptValues, useEncrypt, useGrantPermit } from "@zama-fhe/react-sdk";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Address, type ContractFunctionArgs, type ContractFunctionName, formatEther, type Hex, parseEventLogs, zeroAddress, zeroHash } from "viem";
 import { sepolia } from "viem/chains";
 import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { DOORS, ODDDOOR_ADDRESS, Status } from "@/lib/config";
+import { DOORS, LIVE_TABLES, type LiveTableId, Status } from "@/lib/config";
 import { oddDoorAbi } from "@/lib/oddDoorAbi";
 import { Arena, GameButton, HeaderControl, VAULT_DOORS } from "./GameShell";
 
-const contract = { address: ODDDOOR_ADDRESS, abi: oddDoorAbi, chainId: sepolia.id } as const;
 const ENTRY = 1_000_000_000_000_000n;
 const POLL_MS = 3000;
 
@@ -29,12 +28,13 @@ const eth = (wei: bigint) => `${Number(formatEther(wei)).toLocaleString("en-US",
 const short = (address: Address) => `${address.slice(0, 6)}…${address.slice(-4)}`;
 const clock = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 
-const pickKey = (player: Address, round: bigint) => `odddoor:${ODDDOOR_ADDRESS}:${player.toLowerCase()}:${round}`;
+// Keyed by contract, so each table remembers its own picks.
+const pickKey = (game: Address, player: Address, round: bigint) => `odddoor:${game}:${player.toLowerCase()}:${round}`;
 
-function loadPick(player: Address | undefined, round: bigint | undefined) {
+function loadPick(game: Address, player: Address | undefined, round: bigint | undefined) {
   if (!player || round === undefined) return null;
   try {
-    const raw = localStorage.getItem(pickKey(player, round));
+    const raw = localStorage.getItem(pickKey(game, player, round));
     const door = raw === null ? -1 : Number(raw);
     return Number.isInteger(door) && door >= 0 && door < DOORS ? door : null;
   } catch {
@@ -42,9 +42,9 @@ function loadPick(player: Address | undefined, round: bigint | undefined) {
   }
 }
 
-function rememberPick({ player, round, door }: ConfirmedPick) {
+function rememberPick(game: Address, { player, round, door }: ConfirmedPick) {
   try {
-    localStorage.setItem(pickKey(player, round), String(door));
+    localStorage.setItem(pickKey(game, player, round), String(door));
   } catch {
     // A confirmed entry remains usable with the in-memory pick or private decryption.
   }
@@ -70,7 +70,10 @@ function errorText(error: unknown) {
   return message.split("\n")[0].slice(0, 180);
 }
 
-export default function Game({ onPractice }: { onPractice?: () => void }) {
+export default function Game({ table = "vault", onPractice }: { table?: LiveTableId; onPractice?: () => void }) {
+  const { address: gameAddress, name: tableName } = LIVE_TABLES[table];
+  const contract = useMemo(() => ({ address: gameAddress, abi: oddDoorAbi, chainId: sepolia.id }) as const, [gameAddress]);
+  const quick = table === "quick";
   const wagmi = useConfig();
   const { address, isConnected, isConnecting, isReconnecting, chainId } = useConnection();
   const connectors = useConnectors();
@@ -162,7 +165,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
   const resultContext = `${address}:${resultId}`;
   const canDecryptResult = viewingResult && joinedResult && !!resultPickHandle && resultPickHandle !== zeroHash;
   const myPick = useDecryptValues(
-    canDecryptResult ? [{ encryptedValue: resultPickHandle, contractAddress: ODDDOOR_ADDRESS }] : [],
+    canDecryptResult ? [{ encryptedValue: resultPickHandle, contractAddress: gameAddress }] : [],
     { enabled: canDecryptResult && checkedContext === resultContext, retry: false },
   );
   const decryptedPick = resultPickHandle && checkedContext === resultContext ? myPick.data?.[resultPickHandle] : undefined;
@@ -176,7 +179,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
       if (receipt.status !== "success") throw new Error("The network rejected the transaction. Refresh the round and try again.");
       return receipt;
     },
-    [address, wagmi],
+    [address, contract, wagmi],
   );
 
   const run = useCallback(async (label: string, action: () => Promise<void>) => {
@@ -213,7 +216,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
     if (!canPick || selected === null || !address || roundId === undefined) return;
     const encrypted = await encrypt.mutateAsync({
       values: [{ type: "euint8", value: BigInt(selected) }],
-      contractAddress: ODDDOOR_ADDRESS,
+      contractAddress: gameAddress,
       userAddress: address,
     });
     if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) {
@@ -224,10 +227,10 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
     const [event] = parseEventLogs({
       abi: oddDoorAbi,
       eventName: "Joined",
-      logs: receipt.logs.filter((log) => log.address.toLowerCase() === ODDDOOR_ADDRESS.toLowerCase()),
+      logs: receipt.logs.filter((log) => log.address.toLowerCase() === gameAddress.toLowerCase()),
     });
     const pick = { player: address, round: event?.args.round ?? roundId, door: selected };
-    rememberPick(pick);
+    rememberPick(gameAddress, pick);
     setConfirmedPick(pick);
   });
 
@@ -250,7 +253,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
 
   const checkMyDoor = () => run("Approve private access in your wallet…", async () => {
     if (!canDecryptResult) return;
-    await grantPermit.mutateAsync([ODDDOOR_ADDRESS]);
+    await grantPermit.mutateAsync([gameAddress]);
     if (checkedContext === resultContext) {
       await myPick.refetch();
     } else {
@@ -300,13 +303,15 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
   const roundLabel = (viewingResult ? resultId : roundId)?.toString();
   const readFailed = roundError || readsError || (viewingResult ? reads?.[1]?.status === "failure" : reads?.[0]?.status === "failure");
   const selectedName = selected === null ? undefined : VAULT_DOORS[selected]?.name;
-  const sealedDoor = ownConfirmation?.round === roundId ? ownConfirmation?.door : loadPick(address, roundId);
-  const resultDoor = myResultDoor ?? (ownConfirmation?.round === resultId ? ownConfirmation?.door : loadPick(address, resultId)) ?? null;
+  const sealedDoor = ownConfirmation?.round === roundId ? ownConfirmation?.door : loadPick(gameAddress, address, roundId);
+  const resultDoor = myResultDoor ?? (ownConfirmation?.round === resultId ? ownConfirmation?.door : loadPick(gameAddress, address, resultId)) ?? null;
   const winningDoor = result?.winCount ? VAULT_DOORS[result.winDoor] : undefined;
 
   let phase: "choose" | "seal" | "reveal" = "choose";
   let title = "Choose your door";
-  let description = "Five doors. The least-picked door with at least one player wins.";
+  let description = quick
+    ? "Seal a door and house players join within seconds. A minute later, the least-picked door wins."
+    : "Five doors. The least-picked door with at least one player wins.";
   let actionTitle = "The choice is yours";
   let actionDetail: string | undefined = "Select a door or press a number from 1 to 5.";
   let highlight = selected;
@@ -405,7 +410,9 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
     title = "Your door is sealed.";
     description = "Your pick stays encrypted. Watch for the reveal when the clock runs out.";
     actionTitle = sealedName ? `${sealedName} is sealed` : "Your entry is sealed";
-    actionDetail = "Only the winning door opens.";
+    actionDetail = quick && current.players < minPlayers
+      ? `House players are joining to make ${minPlayers}.`
+      : "Only the winning door opens.";
     primary = { label: "Waiting for the reveal", disabled: true };
   } else if (selectedName) {
     actionTitle = `${selectedName} selected`;
@@ -460,7 +467,7 @@ export default function Game({ onPractice }: { onPractice?: () => void }) {
         )}
       </HeaderControl>
       <Arena
-        eyebrow={viewingResult ? "Round chronicle" : roundLabel === undefined ? "Live vault" : `Live vault · Round ${roundLabel}`}
+        eyebrow={viewingResult ? "Round chronicle" : roundLabel === undefined ? tableName : `${tableName} · Round ${roundLabel}`}
         title={title}
         description={description}
         phase={phase}

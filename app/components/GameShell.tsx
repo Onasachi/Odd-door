@@ -78,15 +78,17 @@ export function GameLink({
 
 const WalletSlotContext = createContext<HTMLDivElement | null>(null);
 
+/** Puts a control in the HUD. Only the arena on screen does, since each live table keeps its own. */
 export function HeaderControl({ children }: { children: ReactNode }) {
   const slot = useContext(WalletSlotContext);
-  return slot ? createPortal(children, slot) : null;
+  const onScreen = useContext(ArenaSceneVisibility);
+  return slot && onScreen ? createPortal(children, slot) : null;
 }
 
 export function ArenaFrame({
   mode, onMenu, children,
 }: {
-  mode: "lobby" | "live" | "practice";
+  mode: "lobby" | "live" | "quick" | "practice";
   onMenu: () => void;
   children: ReactNode;
 }) {
@@ -101,8 +103,10 @@ export function ArenaFrame({
           <kbd aria-hidden="true">Esc</kbd>
         </GameButton>
         <div className="arena-hud-status">
-          <span className="arena-mode"><i aria-hidden="true" />{mode === "live" ? "Sepolia testnet" : "Solo practice"}</span>
-          <div className="vault-wallet-slot" ref={setWalletSlot} hidden={mode !== "live"} />
+          <span className="arena-mode"><i aria-hidden="true" />
+            {mode === "live" ? "Sepolia testnet" : mode === "quick" ? "Quick match · Sepolia" : "Solo practice"}
+          </span>
+          <div className="vault-wallet-slot" ref={setWalletSlot} hidden={mode !== "live" && mode !== "quick"} />
         </div>
       </div>
       {children}

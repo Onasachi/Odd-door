@@ -5,14 +5,17 @@ import {
   useCallback, useEffect, useId, useRef, useState,
   type AnimationEvent, type KeyboardEvent, type ReactNode,
 } from "react";
-import { EXPLORER, ODDDOOR_ADDRESS } from "@/lib/config";
+import { EXPLORER, LIVE_TABLES, type LiveTableId } from "@/lib/config";
 import { ArenaFrame, ArenaSceneVisibility, LiveLoading } from "./GameShell";
 import Practice from "./Practice";
 import { useVaultAudio, VaultAudioProvider } from "./VaultAudio";
 
 const LiveGame = dynamic(() => import("./ClientRoot"), { ssr: false, loading: LiveLoading });
 
-type Mode = "lobby" | "live" | "practice";
+type Mode = "lobby" | "live" | "quick" | "practice";
+
+/** The live table each live mode plays at. */
+const tableFor = (mode: Mode): LiveTableId | null => (mode === "live" ? "vault" : mode === "quick" ? "quick" : null);
 type Panel = "menu" | "rules";
 type Passage = { destination: Mode; phase: "closing" | "opening" };
 
@@ -68,7 +71,7 @@ function SoundToggle() {
 
 function Vault() {
   const [mode, setMode] = useState<Mode>("lobby");
-  const [hasEnteredLive, setHasEnteredLive] = useState(false);
+  const [entered, setEntered] = useState<LiveTableId[]>([]);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [passage, setPassage] = useState<Passage | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -77,7 +80,8 @@ function Vault() {
   const main = useRef<HTMLElement>(null);
   const { play } = useVaultAudio();
   const inLobby = mode === "lobby";
-  const inLive = mode === "live";
+  const liveTable = tableFor(mode);
+  const inLive = liveTable !== null;
 
   const focusScene = useCallback((next: Mode) => {
     requestAnimationFrame(() => {
@@ -87,7 +91,8 @@ function Vault() {
   }, []);
 
   const moveTo = useCallback((next: Mode) => {
-    if (next === "live") setHasEnteredLive(true);
+    const table = tableFor(next);
+    if (table) setEntered((tables) => (tables.includes(table) ? tables : [...tables, table]));
     setMode(next);
     window.scrollTo({ top: 0 });
   }, []);
@@ -165,6 +170,7 @@ function Vault() {
             <p className="lobby-tagline">The least-picked door wins.</p>
             <div className="lobby-options" role="group" aria-label="Lobby" onKeyDown={moveMenuFocus}>
               <MenuChoice main onClick={() => changeMode("live")} detail="Multiplayer · Sepolia">Enter the vault</MenuChoice>
+              <MenuChoice onClick={() => changeMode("quick")} detail="1-minute rounds · House players join you">Quick match</MenuChoice>
               <MenuChoice onClick={() => changeMode("practice")} detail="Solo · No wallet needed">Practice</MenuChoice>
               <MenuChoice dialog onClick={() => openPanel("rules")}>Rulebook</MenuChoice>
             </div>
@@ -178,7 +184,7 @@ function Vault() {
             <main id="vault-main" ref={main} tabIndex={-1} className="vault-main">
               <div hidden={!inLive}>
                 <ArenaSceneVisibility value={inLive}>
-                  {hasEnteredLive && <LiveGame onPractice={() => changeMode("practice")} />}
+                  {entered.length > 0 && <LiveGame table={liveTable} entered={entered} onPractice={() => changeMode("practice")} />}
                 </ArenaSceneVisibility>
               </div>
               {mode === "practice" && <Practice onLive={() => changeMode("live")} />}
@@ -215,6 +221,7 @@ function Vault() {
                 <li><strong>Reveal</strong><p>The least-picked door with at least one pick wins. A random draw breaks ties. Winners split the pot.</p></li>
               </ol>
               <p className="vault-dialog-note">A live round needs three players. If it is a minute from closing with fewer, house players join at random doors to make up the numbers. A round that still closes short cancels, and entrants can reclaim their entry.</p>
+              <p className="vault-dialog-note">Quick match is the same game at its own table, with one-minute rounds. House players join as soon as you seal, so you can play a full round alone.</p>
               <div className="vault-dialog-options" onKeyDown={moveMenuFocus}>
                 <MenuChoice main onClick={inLobby ? closeDialog : () => openPanel("menu")}>Back</MenuChoice>
               </div>
@@ -229,8 +236,8 @@ function Vault() {
               </div>
               <div className="vault-dialog-controls">
                 <SoundToggle />
-                {inLive && (
-                  <a className="dialog-contract" href={`${EXPLORER}/address/${ODDDOOR_ADDRESS}`} target="_blank" rel="noreferrer">
+                {liveTable && (
+                  <a className="dialog-contract" href={`${EXPLORER}/address/${LIVE_TABLES[liveTable].address}`} target="_blank" rel="noreferrer">
                     Sepolia contract <span aria-hidden="true">↗</span>
                   </a>
                 )}
