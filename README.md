@@ -8,6 +8,8 @@
 
 **Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. For the live tables, sign in with Google or email: the game sends your new wallet free test ETH.
 
+**Watch the demo: [2-minute video](https://youtu.be/Ph3HojKijyg)**, a full round on Sepolia from sign-in to the claimed prize.
+
 Each round, every player pays 0.001 Sepolia ETH and secretly picks one of five doors. When the timer runs out, the least-picked door that has at least one pick wins, and everyone on it splits the pot. The picks and the five door tallies are encrypted on-chain and stay encrypted for good. The only things ever revealed are the winning door and how many players chose it.
 
 There are two live tables. The **vault** has 5-minute rounds, so players can gather. The **quick match** has 1-minute rounds, and house players join as soon as you seal a door, so you can play a full round alone.
@@ -52,6 +54,7 @@ There are two live tables. The **vault** has 5-minute rounds, so players can gat
 | Confidentiality design | Picks and tallies are encrypted end to end and never decrypted. Only the winning door and its count are revealed, and public tallies would break the game ([What stays hidden](#what-stays-hidden)) |
 | Fairness | The game's only chance, the tie-break, uses Zama's on-chain encrypted randomness, and every result is decrypted with a KMS proof that the contract checks ([Fairness](#fairness-randomness-and-verification)) |
 | Functionality | Playable now at [odddoor.vercel.app](https://odddoor.vercel.app). Full rounds played on Sepolia, from encrypted joins to verified results and paid claims, with every transaction linked ([Status](#status)). In the [quick match](#quick-match-a-full-round-alone), one person can play a whole round in about three minutes |
+| Demo | A [2-minute video](https://youtu.be/Ph3HojKijyg) of a full quick-match round on Sepolia: sign-in, a sealed pick, the encrypted entry on Etherscan, the reveal and the claimed prize |
 | Code quality | 40 contract tests covering the rules, privacy, proofs, replays, payouts and reentrancy; CI on every push; a [contract reference](#contract-reference) and this README |
 
 ## How to play
