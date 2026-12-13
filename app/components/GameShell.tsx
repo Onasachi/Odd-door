@@ -24,11 +24,11 @@ const VaultChamberScene = dynamic(() => import("./VaultChamberScene"), { ssr: fa
 export const ArenaSceneVisibility = createContext(true);
 
 export const VAULT_DOORS = [
-  { name: "Flame", color: "#f18c5f", art: "/vault/flame.webp", symbol: "✹" },
-  { name: "Oracle", color: "#72d9d5", art: "/vault/oracle.webp", symbol: "◈" },
-  { name: "Tempest", color: "#efbe62", art: "/vault/tempest.webp", symbol: "ϟ" },
-  { name: "Thorn", color: "#abc386", art: "/vault/thorn.webp", symbol: "✧" },
-  { name: "Eclipse", color: "#c29ae8", art: "/vault/eclipse.webp", symbol: "☾" },
+  { name: "Flame", color: "#f18c5f", art: "/vault/flame.webp" },
+  { name: "Oracle", color: "#72d9d5", art: "/vault/oracle.webp" },
+  { name: "Tempest", color: "#efbe62", art: "/vault/tempest.webp" },
+  { name: "Thorn", color: "#abc386", art: "/vault/thorn.webp" },
+  { name: "Eclipse", color: "#c29ae8", art: "/vault/eclipse.webp" },
 ] as const;
 const doorColors = VAULT_DOORS.map(({ color }) => color);
 
@@ -74,17 +74,6 @@ export function GameLink({
   tone = "primary", className, ...props
 }: ComponentPropsWithoutRef<"a"> & { tone?: Tone }) {
   return <a className={buttonClass(tone, className)} {...props} />;
-}
-
-export function DoorIcon({ door, className }: { door: number; className?: string }) {
-  const { symbol, color } = VAULT_DOORS[door];
-  return (
-    <span
-      className={["door-icon", className].filter(Boolean).join(" ")}
-      style={{ "--door-color": color } as CSSProperties}
-      aria-hidden="true"
-    >{symbol}</span>
-  );
 }
 
 const WalletSlotContext = createContext<HTMLDivElement | null>(null);

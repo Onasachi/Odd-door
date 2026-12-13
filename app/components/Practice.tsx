@@ -2,7 +2,8 @@
 
 import { useState } from "react";
 import { DOORS } from "@/lib/config";
-import { Arena, DoorIcon, GameButton, VAULT_DOORS } from "./GameShell";
+import { Arena, GameButton, VAULT_DOORS } from "./GameShell";
+import PracticeTallies from "./PracticeTallies";
 
 const RIVALS = 6;
 const TIE_BREAK_RANGE = 8;
@@ -31,7 +32,7 @@ const INITIAL_ROUND: Round = { phase: "choose", pick: null };
 const doorNumber = (door: number) => String(door + 1).padStart(2, "0");
 const practiceStats = [
   { label: "Players", value: String(RIVALS + 1), icon: "players" as const, detail: `You and ${RIVALS} simulated rivals` },
-  { label: "Entry", value: "Free", icon: "lock" as const, detail: "Solo practice" },
+  { label: "Entry", value: "Free", detail: "No wallet needed" },
 ];
 
 export default function Practice({ onLive }: { onLive: () => void }) {
@@ -99,30 +100,12 @@ export default function Practice({ onLive }: { onLive: () => void }) {
       actionDetail={`Your pick · ${VAULT_DOORS[pick].name}`}
       actions={(
         <>
-          <GameButton onClick={onLive}>Enter the live round</GameButton>
-          <GameButton tone="secondary" onClick={() => setRound(INITIAL_ROUND)}>Practice again</GameButton>
+          <GameButton onClick={() => setRound(INITIAL_ROUND)}>Practice again</GameButton>
+          <GameButton tone="secondary" onClick={onLive}>Enter the live round</GameButton>
         </>
       )}
     >
-      <section className="practice-tallies" aria-labelledby="practice-tallies-title">
-        <div className="practice-tallies-heading">
-          <h2 id="practice-tallies-title">Practice tallies</h2>
-          <p>Live rounds reveal only the winning door and its pick count.</p>
-        </div>
-        <ul className="practice-tally-grid">
-          {counts.map((count, door) => (
-            <li key={door} className="practice-tally" data-winner={door === winner}>
-              <DoorIcon door={door} />
-              <div>
-                <span className="practice-tally-label">
-                  Door {doorNumber(door)}{door === winner && " · Winner"}{door === pick && " · Your pick"}
-                </span>
-                <strong>{count} {count === 1 ? "pick" : "picks"}</strong>
-              </div>
-            </li>
-          ))}
-        </ul>
-      </section>
+      <PracticeTallies counts={counts} winner={winner} pick={pick} />
     </Arena>
   );
 }

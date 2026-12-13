@@ -780,40 +780,71 @@ a.game-button:is(:hover, :focus-visible)::after,
   font-variant-numeric: tabular-nums;
 }
 .game-history .game-chronicle-arrow { min-width: 44px; padding-inline: .55rem; }
-.door-icon { color: var(--door-color); font-size: 1.1rem; }
-.practice-tallies {
-  width: min(100%, 1080px);
-  margin-top: .85rem;
-  padding: .75rem 1rem;
-  border: 1px solid var(--vault-line);
+
+/* Solo counter and command panel use the chamber's stained oak and brass. */
+.vault-world[data-screen="practice"] .arena-mode {
+  gap: .46rem;
+  padding: .44rem .68rem;
+  border-color: #8e785cd4;
+  border-radius: 7px 7px 2px 2px;
   background:
-    linear-gradient(180deg, #dbc4a112, #0907067f),
-    var(--vault-stone-grain) left center / 128px repeat,
-    #262521;
+    linear-gradient(180deg, #d2b58b21, #0c0a0980),
+    var(--vault-oak-grain) left center / 95px 110px repeat,
+    #42352a;
   background-blend-mode: normal, multiply, normal;
+  box-shadow: inset 0 1px #e8d0a529, 0 3px 8px #0008;
+  color: var(--vault-cream);
+  font: 700 .88rem/1.1 var(--vault-label);
+  letter-spacing: .055em;
 }
-.practice-tallies-heading { display: flex; align-items: center; gap: .25rem 1rem; flex-wrap: wrap; }
-.practice-tallies-heading h2 { margin: 0; color: var(--vault-cream); font: 700 1rem/1.35 var(--vault-display); }
-.practice-tallies-heading p { margin: 0; color: var(--vault-muted); font-size: .78rem; }
-.practice-tally-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 110px), 1fr));
-  gap: .45rem;
-  margin: .7rem 0 0;
-  padding: 0;
-  list-style: none;
+.vault-world[data-screen="practice"] .arena-mode i {
+  width: 8px;
+  height: 8px;
+  transform: none;
+  border: 1px solid #ab895b;
+  border-radius: 50%;
+  background: radial-gradient(circle at 33% 29%, #e7cba0, #8f6f48 53%, #3d3026 76%);
+  box-shadow: 0 1px 2px #070504;
 }
-.practice-tally {
-  display: flex;
-  align-items: center;
-  gap: .48rem;
-  padding: .4rem .55rem;
-  border: 1px solid #51432f;
-  min-width: 0;
-  font-size: .78rem;
+.vault-world[data-screen="practice"] .vault-stats {
+  position: relative;
+  border: 1px solid #957f63c4;
+  border-radius: 14px 14px 3px 3px / 7px 7px 3px 3px;
+  background:
+    linear-gradient(180deg, #d7b68d21, #160f0b95),
+    var(--vault-plank-joints),
+    var(--vault-oak-grain) left center / 115px 130px repeat,
+    #49392c;
+  background-blend-mode: normal, normal, multiply, normal;
+  box-shadow: inset 0 1px #efcca23d, inset 0 -2px #1d1510, 0 4px 11px #0008;
 }
-.practice-tally[data-winner="true"] { border-color: var(--vault-gold); background: #8f623427; }
-.practice-tally-label { display: block; color: var(--vault-muted); line-height: 1.25; font-size: .7rem; }
+.vault-world[data-screen="practice"] .vault-stats::before,
+.vault-world[data-screen="practice"] .vault-stats::after {
+  content: "";
+  position: absolute;
+  width: 9px;
+  height: 9px;
+  top: calc(50% - 4.5px);
+  background: var(--vault-rivet);
+}
+.vault-world[data-screen="practice"] .vault-stats::before { left: 5px; }
+.vault-world[data-screen="practice"] .vault-stats::after { right: 5px; }
+.vault-world[data-screen="practice"] .vault-stat { padding-inline: clamp(1rem, 2.4vw, 1.75rem); }
+.vault-world[data-screen="practice"] .vault-stat + .vault-stat { border-color: #b59a6d52; }
+.vault-world[data-screen="practice"] .vault-phases [aria-current="step"] .phase-diamond {
+  border-color: color-mix(in srgb, var(--vault-brass) 63%, var(--vault-action-accent, #ddbe8e));
+  background: linear-gradient(150deg, color-mix(in srgb, #e0c49b 72%, var(--vault-action-accent, #c6a77a)), #9e8059);
+}
+.vault-world[data-screen="practice"] .vault-command {
+  border-color: #9c876bb3;
+  border-bottom-color: #241b14;
+  background:
+    linear-gradient(180deg, #c9a57f12, #0e0908a8),
+    var(--vault-plank-joints),
+    var(--vault-oak-grain) left center / 118px 138px repeat,
+    color-mix(in srgb, var(--vault-action-stain, #5a4737) 33%, #2a221b);
+  background-blend-mode: normal, normal, multiply, normal;
+}
 
 /* Masonry frame and recessed oak panels */
 .vault-dialog {
