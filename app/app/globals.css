@@ -677,6 +677,8 @@ button.vault-door { cursor: pointer; }
   flex-wrap: wrap;
   gap: .62rem;
 }
+.game-wallet-option { gap: .5rem; }
+.game-wallet-option img { width: 1.1rem; height: 1.1rem; flex: none; }
 
 .game-button {
   --plate-edge: #807364;

@@ -4,7 +4,7 @@ import { useDecryptPublicValues, useDecryptValues, useEncrypt, useGrantPermit } 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Address, type ContractFunctionArgs, type ContractFunctionName, formatEther, type Hex, parseEventLogs, zeroAddress, zeroHash } from "viem";
 import { sepolia } from "viem/chains";
-import { useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
+import { type Connector, useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { DOORS, LIVE_TABLES, type LiveTableId, Status } from "@/lib/config";
 import { oddDoorAbi } from "@/lib/oddDoorAbi";
@@ -70,6 +70,17 @@ function errorText(error: unknown) {
   return message.split("\n")[0].slice(0, 180);
 }
 
+/**
+ * The wallets this browser announced (EIP-6963), MetaMask first. The generic injected connector
+ * (window.ethereum) only when no wallet announced itself: with several extensions it belongs to
+ * whichever one claimed it, often not the player's.
+ */
+function walletOptions(connectors: readonly Connector[]) {
+  const announced = connectors.filter((connector) => connector.id !== "injected");
+  if (!announced.length) return connectors.filter((connector) => connector.id === "injected");
+  return [...announced].sort((a, b) => Number(b.id === "io.metamask") - Number(a.id === "io.metamask"));
+}
+
 export default function Game({ table = "vault", onPractice }: { table?: LiveTableId; onPractice?: () => void }) {
   const { address: gameAddress, name: tableName } = LIVE_TABLES[table];
   const contract = useMemo(() => ({ address: gameAddress, abi: oddDoorAbi, chainId: sepolia.id }) as const, [gameAddress]);
@@ -88,6 +99,8 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const [archiveRound, setArchiveRound] = useState<bigint | null>(null);
   const [dismissedResult, setDismissedResult] = useState<bigint | null>(null);
   const [checkedContext, setCheckedContext] = useState<string | null>(null);
+  const [choosingWallet, setChoosingWallet] = useState(false);
+  const wallets = useMemo(() => walletOptions(connectors), [connectors]);
 
   const { data: roundId, isError: roundError, refetch: refetchRound } = useReadContract({
     ...contract,
@@ -196,11 +209,19 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     }
   }, [busy, refresh]);
 
-  const connectWallet = () => run("Open your wallet to connect…", async () => {
-    const connector = connectors.find((option) => option.id !== "injected") ?? connectors[0];
-    if (!connector) throw new Error("Open Odd Door in a browser with a Sepolia-compatible wallet.");
+  const connectWith = (connector: Connector) => run(`Open ${connector.name} to connect…`, async () => {
+    setChoosingWallet(false);
     await connect.mutateAsync({ connector });
   });
+
+  /** One wallet: connect to it. Several: the player chooses, since the first one announced is often not theirs. */
+  const connectWallet = () => {
+    if (busy) return;
+    setError(null);
+    if (wallets.length > 1) setChoosingWallet(true);
+    else if (wallets[0]) void connectWith(wallets[0]);
+    else setError("Open Odd Door in a browser with a Sepolia-compatible wallet, such as MetaMask.");
+  };
 
   const switchNetwork = () => run("Confirm Sepolia in your wallet…", async () => {
     await switchChain.mutateAsync({ chainId: sepolia.id });
@@ -443,6 +464,11 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   ];
 
   const message = error ?? (viewingResult && myPick.isError && myResultDoor === null ? errorText(myPick.error) : null);
+  const choosing = choosingWallet && !isConnected && !busy;
+  if (choosing) {
+    actionTitle = "Choose your wallet";
+    actionDetail = "This browser has several wallets. Pick the one that holds your Sepolia ETH.";
+  }
   if (busy) primary = { label: busy, disabled: true };
 
   return (
@@ -460,10 +486,12 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
           >
             {short(address)}
           </GameButton>
+        ) : isConnecting || isReconnecting ? (
+          <span className="game-wallet-chip" data-state="disconnected" role="status">Linking wallet…</span>
         ) : (
-          <span className="game-wallet-chip" data-state="disconnected" role="status">
-            {isConnecting || isReconnecting ? "Linking wallet…" : "Wallet unlinked"}
-          </span>
+          <GameButton tone="quiet" className="game-wallet-chip" data-state="disconnected" disabled={!!busy} onClick={connectWallet}>
+            Connect wallet
+          </GameButton>
         )}
       </HeaderControl>
       <Arena
@@ -479,8 +507,23 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
         actionDetail={actionDetail}
         actions={(
           <div className="game-live-actions" aria-live="polite">
-            {primary && <GameButton onClick={primary.onClick} disabled={primary.disabled}>{primary.label}</GameButton>}
-            {secondary && !busy && <GameButton tone="secondary" onClick={secondary.onClick}>{secondary.label}</GameButton>}
+            {choosing ? (
+              <>
+                {wallets.map((wallet) => (
+                  <GameButton key={wallet.uid} tone="secondary" className="game-wallet-option" onClick={() => void connectWith(wallet)}>
+                    {/* eslint-disable-next-line @next/next/no-img-element -- the wallet's own data-URI icon */}
+                    {wallet.icon && <img src={wallet.icon} alt="" />}
+                    {wallet.name}
+                  </GameButton>
+                ))}
+                <GameButton tone="quiet" onClick={() => setChoosingWallet(false)}>Cancel</GameButton>
+              </>
+            ) : (
+              <>
+                {primary && <GameButton onClick={primary.onClick} disabled={primary.disabled}>{primary.label}</GameButton>}
+                {secondary && !busy && <GameButton tone="secondary" onClick={secondary.onClick}>{secondary.label}</GameButton>}
+              </>
+            )}
           </div>
         )}
         notice={message && <p className="game-error" role="alert">{message}</p>}
