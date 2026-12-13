@@ -44,6 +44,12 @@ const MAX_COLLECT_TRIES = 5;
 const TICK_TIMEOUT_MS = Number(process.env.KEEPER_TICK_TIMEOUT_MS ?? 120_000);
 /** Gas allowed for a house join in the balance check (a join on Sepolia used 1.6M). */
 const JOIN_GAS = 2_000_000n;
+/**
+ * The lowest priority fee the keeper offers. Sepolia's suggested tip can be a few wei, which some block
+ * builders skip: a house join with a 2-wei tip waited three blocks, nearly missing a quick-match close.
+ * 0.01 gwei adds about 0.000016 ETH to a join.
+ */
+const MIN_TIP = 10_000_000n;
 const Status = { Open: 0n, Resolving: 1n, Settled: 2n, Cancelled: 3n };
 /** The tables served by default: a label for the log, and the hardhat-deploy record. */
 const DEFAULT_TABLES = [
@@ -163,6 +169,16 @@ async function main() {
   const asPlayer = (t: Table, w: Wallet) =>
     t.game.connect(w as unknown as Parameters<OddDoor["connect"]>[0]);
 
+  /** Fee overrides for the keeper's transactions: the suggested fees, with a tip of at least MIN_TIP. */
+  const fees = async () => {
+    const fd = await ethers.provider.getFeeData();
+    const suggested = fd.maxPriorityFeePerGas ?? 0n;
+    const tip = suggested > MIN_TIP ? suggested : MIN_TIP;
+    // ethers suggests maxFeePerGas = 2 × base fee + tip; keep the base-fee headroom, raise the tip.
+    const headroom = (fd.maxFeePerGas ?? 0n) - suggested;
+    return { maxPriorityFeePerGas: tip, maxFeePerGas: headroom + tip };
+  };
+
   const seal = async (t: Table, w: Wallet) => {
     const door = randomInt(DOORS);
     const enc = await fhevm
@@ -182,12 +198,12 @@ async function main() {
   /** Joins up to `need` house players to round r. Returns true if any join was sent. */
   const addHouse = async (t: Table, r: bigint, need: number) => {
     const sent = [];
+    const fee = await fees();
     for (const w of house) {
       if (sent.length === need) break;
       if (await t.game.hasJoined(r, w.address)) continue;
-      const fee = (await ethers.provider.getFeeData()).maxFeePerGas ?? 0n;
       const balance = await ethers.provider.getBalance(w.address);
-      if (balance < t.entry + fee * JOIN_GAS) {
+      if (balance < t.entry + fee.maxFeePerGas * JOIN_GAS) {
         const key = `${t.address}:${r}:${w.address}`;
         if (!warned.has(key)) {
           warned.add(key);
@@ -202,6 +218,7 @@ async function main() {
       t.sealed.delete(w.address); // each encrypted pick is used once
       const tx = await asPlayer(t, w).join(s.handle, s.proof, {
         value: t.entry,
+        ...fee,
       });
       sent.push({ w, tx, door: s.door });
     }
@@ -234,7 +251,9 @@ async function main() {
       const w = house.find((h) => h.address === addr)!;
       if (rd.status === Status.Cancelled) {
         if (!(await t.game.refunded(r, addr))) {
-          const rc = await (await asPlayer(t, w).refund(r)).wait();
+          const rc = await (
+            await asPlayer(t, w).refund(r, await fees())
+          ).wait();
           t.log(`  house player ${addr} refunded from round ${r}: ${rc!.hash}`);
           return true;
         }
@@ -246,7 +265,7 @@ async function main() {
         !(await t.game.claimed(r, addr))
       ) {
         if (!(await t.game.claimRequested(r, addr))) {
-          await (await asPlayer(t, w).requestClaim(r)).wait();
+          await (await asPlayer(t, w).requestClaim(r, await fees())).wait();
           t.log(`  house player ${addr} won round ${r}, claim requested`);
           return true;
         }
@@ -258,6 +277,7 @@ async function main() {
             r,
             dec.abiEncodedClearValues,
             dec.decryptionProof,
+            await fees(),
           )
         ).wait();
         t.log(
@@ -293,7 +313,7 @@ async function main() {
       (nowSecs() >= rd.closeTime || rd.players >= t.maxPlayers);
     if (rd.status !== Status.Open || !due) return false;
     t.log(`resolving round ${r}`);
-    const rc = await (await t.game.resolve()).wait();
+    const rc = await (await t.game.resolve(await fees())).wait();
     t.log(`  resolve ${rc!.hash}`);
     try {
       const h = fhevm.computeTransactionHCU(rc!);
@@ -317,7 +337,11 @@ async function main() {
     t.log(`  public decryption for round ${r}...`);
     const dec = await fhevm.publicDecrypt([doorH, countH]); // order must match finalizeRound
     const rc = await (
-      await t.game.finalizeRound(dec.abiEncodedClearValues, dec.decryptionProof)
+      await t.game.finalizeRound(
+        dec.abiEncodedClearValues,
+        dec.decryptionProof,
+        await fees(),
+      )
     ).wait();
     const done = await t.game.getRound(r);
     t.log(
