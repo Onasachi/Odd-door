@@ -18,6 +18,16 @@ export const LIVE_TABLES: Record<LiveTableId, { address: Address; name: string }
 export const SEPOLIA_RPC_URL =
   process.env.NEXT_PUBLIC_SEPOLIA_RPC_URL ?? "https://ethereum-sepolia-rpc.publicnode.com";
 
+/**
+ * Web3Auth (MetaMask Embedded Wallets) project, so players can sign in with Google or email instead of a
+ * browser wallet. The client id is public: it ships to every browser, and the project's domain allowlist
+ * decides where it works. Set NEXT_PUBLIC_WEB3AUTH_CLIENT_ID to "" to turn sign-in off.
+ */
+export const WEB3AUTH_CLIENT_ID = process.env.NEXT_PUBLIC_WEB3AUTH_CLIENT_ID ??
+  "BDki-fjftPnhju1UGWUFA0LaMo2g1zFpnXbTTe-BiCJ12VHP29S8ZtB4BvS11tj3bzoMtpshXnd77rijRmcOa_M";
+/** The dashboard project's environment: "sapphire_devnet" or "sapphire_mainnet". */
+export const WEB3AUTH_NETWORK = process.env.NEXT_PUBLIC_WEB3AUTH_NETWORK ?? "sapphire_devnet";
+
 export const DOORS = 5;
 export const EXPLORER = "https://sepolia.etherscan.io";
 

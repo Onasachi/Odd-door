@@ -4,14 +4,17 @@ import { useDecryptPublicValues, useDecryptValues, useEncrypt, useGrantPermit } 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { type Address, type ContractFunctionArgs, type ContractFunctionName, formatEther, type Hex, parseEventLogs, zeroAddress, zeroHash } from "viem";
 import { sepolia } from "viem/chains";
-import { type Connector, useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
+import { type Connector, useBalance, useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
 import { DOORS, LIVE_TABLES, type LiveTableId, Status } from "@/lib/config";
 import { oddDoorAbi } from "@/lib/oddDoorAbi";
+import { WEB3AUTH_CONNECTOR_ID } from "@/lib/web3auth";
 import { Arena, GameButton, HeaderControl, VAULT_DOORS } from "./GameShell";
 
 const ENTRY = 1_000_000_000_000_000n;
 const POLL_MS = 3000;
+/** Google's Sepolia faucet: free test ETH for anyone with a Google account. */
+const FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
 
 type WriteFn = ContractFunctionName<typeof oddDoorAbi, "nonpayable" | "payable">;
 type RoundTuple = readonly [number, bigint, number, bigint, number, number, bigint];
@@ -71,14 +74,19 @@ function errorText(error: unknown) {
 }
 
 /**
- * The wallets this browser announced (EIP-6963), MetaMask first. The generic injected connector
- * (window.ethereum) only when no wallet announced itself: with several extensions it belongs to
- * whichever one claimed it, often not the player's.
+ * Sign-in with Google or email (Web3Auth) first, then the wallets this browser announced (EIP-6963),
+ * MetaMask first. The generic injected connector (window.ethereum) only when no wallet announced itself:
+ * with several extensions it belongs to whichever one claimed it, often not the player's. With sign-in
+ * on offer, it is listed only when the browser has a wallet at all.
  */
 function walletOptions(connectors: readonly Connector[]) {
-  const announced = connectors.filter((connector) => connector.id !== "injected");
-  if (!announced.length) return connectors.filter((connector) => connector.id === "injected");
-  return [...announced].sort((a, b) => Number(b.id === "io.metamask") - Number(a.id === "io.metamask"));
+  const signIn = connectors.filter((connector) => connector.id === WEB3AUTH_CONNECTOR_ID);
+  const announced = connectors.filter((connector) => connector.id !== "injected" && connector.id !== WEB3AUTH_CONNECTOR_ID);
+  const browser = announced.length
+    ? [...announced].sort((a, b) => Number(b.id === "io.metamask") - Number(a.id === "io.metamask"))
+    : connectors.filter((connector) =>
+        connector.id === "injected" && (!signIn.length || (typeof window !== "undefined" && "ethereum" in window)));
+  return [...signIn, ...browser];
 }
 
 export default function Game({ table = "vault", onPractice }: { table?: LiveTableId; onPractice?: () => void }) {
@@ -100,7 +108,13 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const [dismissedResult, setDismissedResult] = useState<bigint | null>(null);
   const [checkedContext, setCheckedContext] = useState<string | null>(null);
   const [choosingWallet, setChoosingWallet] = useState(false);
+  const [copied, setCopied] = useState(false);
   const wallets = useMemo(() => walletOptions(connectors), [connectors]);
+  const { data: balance } = useBalance({
+    address,
+    chainId: sepolia.id,
+    query: { enabled: !!address, refetchInterval: 15_000 },
+  });
 
   const { data: roundId, isError: roundError, refetch: refetchRound } = useReadContract({
     ...contract,
@@ -209,10 +223,26 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     }
   }, [busy, refresh]);
 
-  const connectWith = (connector: Connector) => run(`Open ${connector.name} to connect…`, async () => {
-    setChoosingWallet(false);
-    await connect.mutateAsync({ connector });
-  });
+  const connectWith = (connector: Connector) => run(
+    connector.id === WEB3AUTH_CONNECTOR_ID ? "Finish signing in…" : `Open ${connector.name} to connect…`,
+    async () => {
+      setChoosingWallet(false);
+      await connect.mutateAsync({ connector });
+    },
+  );
+
+  const copyAddress = () => {
+    if (!address) return;
+    navigator.clipboard.writeText(address).then(
+      () => {
+        setCopied(true);
+        window.setTimeout(() => setCopied(false), 2000);
+      },
+      () => setError(`Copy failed. Your wallet address is ${address}.`),
+    );
+  };
+
+  const openFaucet = () => window.open(FAUCET_URL, "_blank", "noopener,noreferrer");
 
   /** One wallet: connect to it. Several: the player chooses, since the first one announced is often not theirs. */
   const connectWallet = () => {
@@ -443,6 +473,13 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
         ? `Switch networks to seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`
         : `Seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`;
     primary = walletAction({ label: "Seal this door", onClick: join });
+    // A wallet made by signing in with Google or email starts empty.
+    if (isConnected && chainId === sepolia.id && address && balance && balance.value < ENTRY) {
+      actionTitle = "Add Sepolia ETH to play";
+      actionDetail = `Your wallet ${short(address)} holds ${eth(balance.value)}. Entry is ${eth(ENTRY)}, plus network fees. Send it test ETH, or get some free.`;
+      primary = { label: copied ? "Address copied" : "Copy wallet address", onClick: copyAddress };
+      secondary = { label: "Get free test ETH", onClick: openFaucet };
+    }
   }
 
   let timeDisplay = current ? clock(timeLeft ?? roundDuration) : "—";
@@ -467,7 +504,9 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const choosing = choosingWallet && !isConnected && !busy;
   if (choosing) {
     actionTitle = "Choose your wallet";
-    actionDetail = "This browser has several wallets. Pick the one that holds your Sepolia ETH.";
+    actionDetail = wallets.some((wallet) => wallet.id === WEB3AUTH_CONNECTOR_ID)
+      ? "Sign in with Google or email for a wallet in this page, or pick a browser wallet that holds Sepolia ETH."
+      : "This browser has several wallets. Pick the one that holds your Sepolia ETH.";
   }
   if (busy) primary = { label: busy, disabled: true };
 

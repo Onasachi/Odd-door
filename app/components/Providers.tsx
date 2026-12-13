@@ -10,11 +10,14 @@ import { http } from "viem";
 import { sepolia } from "viem/chains";
 import { createConfig, WagmiProvider } from "wagmi";
 import { injected } from "wagmi/connectors";
-import { SEPOLIA_RPC_URL } from "@/lib/config";
+import { SEPOLIA_RPC_URL, WEB3AUTH_CLIENT_ID, WEB3AUTH_NETWORK } from "@/lib/config";
+import { web3Auth } from "@/lib/web3auth";
 
 export const wagmiConfig = createConfig({
   chains: [sepolia],
-  connectors: [injected()],
+  connectors: WEB3AUTH_CLIENT_ID
+    ? [injected(), web3Auth({ clientId: WEB3AUTH_CLIENT_ID, network: WEB3AUTH_NETWORK, rpcUrl: SEPOLIA_RPC_URL })]
+    : [injected()],
   transports: { [sepolia.id]: http(SEPOLIA_RPC_URL) },
   // Defer store hydration until after render when switching game modes.
   ssr: true,

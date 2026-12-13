@@ -68,7 +68,7 @@ Practice follows the contract's rules, tie-break included. Nothing goes on-chain
 
 You need a browser wallet such as MetaMask on Sepolia, with a little Sepolia ETH from a faucet: 0.001 for the entry plus gas.
 
-1. **Enter the vault** and **Connect wallet** (top right, or the main button once you choose a door). If your browser has several wallets, pick yours from the list. If the wallet is on another network, the app offers **Switch to Sepolia**.
+1. **Enter the vault** and **Connect wallet** (top right, or the main button once you choose a door). Pick **Google or email** to sign in without a wallet extension, or pick your browser wallet from the list. A wallet made by signing in starts empty: the app shows its address and a link to a free Sepolia faucet. If the wallet is on another network, the app offers **Switch to Sepolia**.
 2. **Choose a door**: click or tap it, use its button, or press 1 to 5.
 3. **Seal this door.** The app encrypts your pick in the browser with Zama's SDK and sends it with the 0.001 ETH entry in one `join` transaction. Your door never leaves your device unencrypted. The app also remembers it in this browser, so it can show you your own pick.
 4. **Wait for the close.** The 5-minute timer starts with the round's first entry, and anyone can join until it runs out. If the round is a minute from closing with fewer than 3 players, [house players](#house-players) join to make 3.
@@ -363,6 +363,10 @@ npm run build      # production build; every page is static
 | `NEXT_PUBLIC_ODDDOOR_ADDRESS` | Vault contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_QUICK_ADDRESS` | Quick-match contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Sepolia RPC endpoint. Default: `https://ethereum-sepolia-rpc.publicnode.com` |
+| `NEXT_PUBLIC_WEB3AUTH_CLIENT_ID` | Client ID of the Web3Auth (MetaMask Embedded Wallets) project behind **Google or email**. Public by design. Default: the project this repo uses. Set it to an empty value to turn sign-in off |
+| `NEXT_PUBLIC_WEB3AUTH_NETWORK` | That project's environment: `sapphire_devnet` (default) or `sapphire_mainnet` |
+
+Sign-in with Google or email works only on domains in the Web3Auth project's allowlist (MetaMask developer dashboard, Project Settings, Domains); `localhost` works on devnet without it. The SDK loads only when a player chooses that option.
 
 To host it on Vercel, import the repo and set the project's Root Directory to `app`. The variables above are optional, because the defaults are the live contracts. Never give a hosting service the keeper's keys: the keeper runs on its own (see [deploy/README.md](deploy/README.md)).
 
