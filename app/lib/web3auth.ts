@@ -164,7 +164,10 @@ export function web3Auth({ clientId, network, rpcUrl }: Web3AuthParameters) {
         if (!(await config.storage?.getItem("web3auth.connected"))) return undefined;
       }
       try {
-        return connected(await load());
+        const ethereum = connected(await load());
+        // An expired sign-in: stop loading the SDK on every visit.
+        if (!ethereum) await config.storage?.removeItem("web3auth.connected");
+        return ethereum;
       } catch {
         return undefined;
       }

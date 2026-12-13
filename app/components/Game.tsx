@@ -227,7 +227,14 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     connector.id === WEB3AUTH_CONNECTOR_ID ? "Finish signing in…" : `Open ${connector.name} to connect…`,
     async () => {
       setChoosingWallet(false);
-      await connect.mutateAsync({ connector });
+      try {
+        await connect.mutateAsync({ connector });
+      } catch (error) {
+        if (connector.id === WEB3AUTH_CONNECTOR_ID && /user rejected/i.test(String((error as Error)?.message))) {
+          throw new Error("You closed the sign-in window. You can try again here.");
+        }
+        throw error;
+      }
     },
   );
 
