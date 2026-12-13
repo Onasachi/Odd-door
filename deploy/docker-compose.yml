@@ -1,0 +1,56 @@
+# Odd Door on a server of your own, behind a proxy there that serves the app over HTTPS.
+#
+# - `odddoor` is the app. The proxy reaches it as `odddoor:3000` on PROXY_NETWORK, which nothing
+#   but the proxy is on with it. The app needs no internet: the browser talks to Sepolia.
+# - `keeper` drives the rounds at both tables. It reaches Sepolia by a network of its own and is on
+#   no network with the proxy. Its keys are in deploy/keeper.env (chmod 600, never committed).
+#
+# Run only one keeper at a time: two would send transactions from the same wallets.
+#
+#   cd deploy && docker compose up -d
+name: odddoor
+
+services:
+  odddoor:
+    image: ${APP_IMAGE:-odddoor-app:latest}
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp, "/srv/app/.next/cache:uid=1000,gid=1000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${APP_MEMORY:-256m}
+    pids_limit: 100
+    networks: [proxy]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/').then((r) => process.exit(r.ok ? 0 : 1), () => process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "3" }
+
+  keeper:
+    image: ${KEEPER_IMAGE:-odddoor-keeper:latest}
+    restart: unless-stopped
+    env_file: keeper.env
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${KEEPER_MEMORY:-512m}
+    pids_limit: 100
+    networks: [default]
+    logging:
+      driver: json-file
+      options: { max-size: 10m, max-file: "5" }
+
+networks:
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-neighbours}
