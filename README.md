@@ -4,7 +4,7 @@
 
 **Pick the door nobody else picks.** Odd Door is a confidential minority game on Ethereum Sepolia, built with Zama's FHEVM for the Zama Developer Program Season 5 (Confidential Gaming).
 
-**Play it live: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io).** Practice mode needs no wallet. The live tables need a wallet with a little Sepolia ETH.
+**Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. The live tables need a wallet with a little Sepolia ETH.
 
 Each round, every player pays 0.001 Sepolia ETH and secretly picks one of five doors. When the timer runs out, the least-picked door that has at least one pick wins, and everyone on it splits the pot. The picks and the five door tallies are encrypted on-chain and stay encrypted for good. The only things ever revealed are the winning door and how many players chose it.
 
@@ -49,7 +49,7 @@ There are two live tables. The **vault** has 5-minute rounds, so players can gat
 | Gameplay and UX | One decision per round: pick a door, seal it, wait for the reveal. A 3D vault with mouse, touch and keyboard controls, a wallet-free [practice mode](#practice-no-wallet), a 1-minute [quick match](#quick-match-a-full-round-alone) against house players, and every encryption, decryption and proof handled by the app behind a single button ([How to play](#how-to-play)) |
 | Confidentiality design | Picks and tallies are encrypted end to end and never decrypted. Only the winning door and its count are revealed, and public tallies would break the game ([What stays hidden](#what-stays-hidden)) |
 | Fairness | The game's only chance, the tie-break, uses Zama's on-chain encrypted randomness, and every result is decrypted with a KMS proof that the contract checks ([Fairness](#fairness-randomness-and-verification)) |
-| Functionality | Playable now at the [live app](https://odddoor.5-222-2-40.sslip.io). Full rounds played on Sepolia, from encrypted joins to verified results and paid claims, with every transaction linked ([Status](#status)). In the [quick match](#quick-match-a-full-round-alone), one person can play a whole round in about three minutes |
+| Functionality | Playable now at [odddoor.vercel.app](https://odddoor.vercel.app). Full rounds played on Sepolia, from encrypted joins to verified results and paid claims, with every transaction linked ([Status](#status)). In the [quick match](#quick-match-a-full-round-alone), one person can play a whole round in about three minutes |
 | Code quality | 40 contract tests covering the rules, privacy, proofs, replays, payouts and reentrancy; CI on every push; a [contract reference](#contract-reference) and this README |
 
 ## How to play
@@ -68,7 +68,7 @@ Practice follows the contract's rules, tie-break included. Nothing goes on-chain
 
 You need a browser wallet such as MetaMask on Sepolia, with a little Sepolia ETH from a faucet: 0.001 for the entry plus gas.
 
-1. **Enter the vault** and **Connect wallet**. If the wallet is on another network, the app offers **Switch to Sepolia**.
+1. **Enter the vault** and **Connect wallet** (top right, or the main button once you choose a door). If your browser has several wallets, pick yours from the list. If the wallet is on another network, the app offers **Switch to Sepolia**.
 2. **Choose a door**: click or tap it, use its button, or press 1 to 5.
 3. **Seal this door.** The app encrypts your pick in the browser with Zama's SDK and sends it with the 0.001 ETH entry in one `join` transaction. Your door never leaves your device unencrypted. The app also remembers it in this browser, so it can show you your own pick.
 4. **Wait for the close.** The 5-minute timer starts with the round's first entry, and anyone can join until it runs out. If the round is a minute from closing with fewer than 3 players, [house players](#house-players) join to make 3.
@@ -288,7 +288,7 @@ The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest ch
 
 One process serves both tables, a transaction at a time, because they share the keeper's wallet and the house wallets. Each pass takes the most urgent step first, so a house join never waits behind the other table's reveal. Every transaction tips at least 0.01 gwei: Sepolia's suggested tip can be a few wei, and in the first live quick match a house join with a 2-wei tip waited three blocks.
 
-The keeper is a convenience, not a trusted party. Any player can take every step it takes, and the contract checks the decryption proof whoever submits it. It works only while its process runs: for the live app, that is a container on the same server that restarts on its own ([deploy/README.md](deploy/README.md)). It keeps the house players' picks in memory, so after a restart, collect an earlier house win with `odd:claim` or `odd:refund` from that wallet. A pass that gets no answer for 2 minutes is abandoned and the next one starts.
+The keeper is a convenience, not a trusted party. Any player can take every step it takes, and the contract checks the decryption proof whoever submits it. It works only while its process runs: for the live app, that is a container on a server, which restarts on its own ([deploy/README.md](deploy/README.md)). It keeps the house players' picks in memory, so after a restart, collect an earlier house win with `odd:claim` or `odd:refund` from that wallet. A pass that gets no answer for 2 minutes is abandoned and the next one starts.
 
 ```bash
 cd contracts
@@ -363,6 +363,8 @@ npm run build      # production build; every page is static
 | `NEXT_PUBLIC_ODDDOOR_ADDRESS` | Vault contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_QUICK_ADDRESS` | Quick-match contract address. Default: the Sepolia deployment above |
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Sepolia RPC endpoint. Default: `https://ethereum-sepolia-rpc.publicnode.com` |
+
+To host it on Vercel, import the repo and set the project's Root Directory to `app`. The variables above are optional, because the defaults are the live contracts. Never give a hosting service the keeper's keys: the keeper runs on its own (see [deploy/README.md](deploy/README.md)).
 
 The app talks only to Sepolia, where Zama's relayer runs. In development, [`/preview`](http://localhost:3000/preview) stages the vault's choose, sealed, reveal and cancelled states without a wallet, and [`/preview/legacy`](http://localhost:3000/preview/legacy) holds the original 3D scene playground. Neither page is served in production.
 
