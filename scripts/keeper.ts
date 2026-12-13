@@ -5,7 +5,9 @@
  *      3-player minimum and plays out instead of being cancelled;
  *   2. pushes the round through resolve -> publicDecrypt([winDoor, winCount]) -> finalizeRound,
  *      so nobody has to press "Reveal";
- *   3. claims the house players' winnings (or refunds) from the rounds it joined them to.
+ *   3. claims the house players' winnings (or refunds) from the rounds it joined them to;
+ *   4. when FAUCET_PORT is set, sends free test ETH from its wallet to players who sign in with
+ *      Google or email (scripts/faucet.ts), between its own transactions.
  *
  * House players never start a round and only join as many as the minimum needs. They join a short
  * round once it is within HOUSE_JOIN_SECS of closing: a minute before the close in the vault, and as
@@ -24,11 +26,19 @@
  *   ODDDOOR_ADDRESS  comma-separated table addresses; default: the OddDoor and OddDoorQuick deployment records
  *   KEEPER_POLL_MS   default 5000
  *   KEEPER_TICK_TIMEOUT_MS  abandon a pass that gets no answer for this long (default 120000)
+ * The faucet (off unless FAUCET_PORT is set):
+ *   FAUCET_PORT      port the app reaches the faucet on (deploy/docker-compose.yml uses 8787)
+ *   FAUCET_AMOUNT    ETH sent to each player (default 0.005)
+ *   FAUCET_BELOW     only wallets holding less than this many ETH are paid (default 0.002)
+ *   FAUCET_DAILY     transfers per 24 hours, in all (default 20)
+ *   FAUCET_RESERVE   ETH the faucet always leaves in the keeper's wallet (default 0.003)
+ *   WEB3AUTH_CLIENT_ID  the app's Web3Auth client ID (default: the one in app/lib/config.ts)
  */
 import { randomInt } from "node:crypto";
 import type { Wallet } from "ethers";
 import type { HardhatRuntimeEnvironment } from "hardhat/types";
 import type { OddDoor } from "../contracts/types";
+import { createFaucet } from "./faucet";
 
 // `hardhat run` injects the runtime environment as a global. Importing "hardhat" here would be
 // resolved relative to this file, outside contracts/, where it is not installed.
@@ -51,6 +61,10 @@ const JOIN_GAS = 2_000_000n;
  */
 const MIN_TIP = 10_000_000n;
 const Status = { Open: 0n, Resolving: 1n, Settled: 2n, Cancelled: 3n };
+/** The app's Web3Auth client ID (app/lib/config.ts): a faucet request must carry a token issued for it. */
+const WEB3AUTH_CLIENT_ID =
+  process.env.WEB3AUTH_CLIENT_ID ??
+  "BDki-fjftPnhju1UGWUFA0LaMo2g1zFpnXbTTe-BiCJ12VHP29S8ZtB4BvS11tj3bzoMtpshXnd77rijRmcOa_M";
 /** The tables served by default: a label for the log, and the hardhat-deploy record. */
 const DEFAULT_TABLES = [
   ["vault", "OddDoor"],
@@ -178,6 +192,44 @@ async function main() {
     const headroom = (fd.maxFeePerGas ?? 0n) - suggested;
     return { maxPriorityFeePerGas: tip, maxFeePerGas: headroom + tip };
   };
+
+  const faucetPort = Number(process.env.FAUCET_PORT ?? 0);
+  const faucetEnv = {
+    amount: process.env.FAUCET_AMOUNT ?? "0.005",
+    below: process.env.FAUCET_BELOW ?? "0.002",
+    reserve: process.env.FAUCET_RESERVE ?? "0.003",
+    daily: Number(process.env.FAUCET_DAILY ?? 20),
+  };
+  const faucet =
+    faucetPort > 0
+      ? createFaucet({
+          clientId: WEB3AUTH_CLIENT_ID,
+          amount: ethers.parseEther(faucetEnv.amount),
+          below: ethers.parseEther(faucetEnv.below),
+          reserve: ethers.parseEther(faucetEnv.reserve),
+          daily: faucetEnv.daily,
+          from: signer.address,
+          computeAddress: (publicKey) => ethers.computeAddress(publicKey),
+          getBalance: (address) => ethers.provider.getBalance(address),
+          send: async (to, value, onHash) => {
+            const tx = await signer.sendTransaction({
+              to,
+              value,
+              ...(await fees()),
+            });
+            onHash(tx.hash);
+            await tx.wait();
+          },
+          log: (...a) => log("[faucet]", ...a),
+        })
+      : undefined;
+  if (faucet) {
+    faucet.listen(faucetPort);
+    log(
+      `[faucet] port ${faucetPort}: ${faucetEnv.amount} ETH to each signed-in player holding under ${faucetEnv.below} ETH, ` +
+        `once a day each, at most ${faucetEnv.daily} a day, always keeping ${faucetEnv.reserve} ETH`,
+    );
+  }
 
   const seal = async (t: Table, w: Wallet) => {
     const door = randomInt(DOORS);
@@ -410,6 +462,8 @@ async function main() {
         }
       }
     }
+    // Test ETH for players who signed in, before the idle work of sealing picks.
+    if (faucet && (await faucet.next())) return true;
     return sealNext();
   };
 

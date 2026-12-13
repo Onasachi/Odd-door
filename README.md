@@ -4,7 +4,7 @@
 
 **Pick the door nobody else picks.** Odd Door is a confidential minority game on Ethereum Sepolia, built with Zama's FHEVM for the Zama Developer Program Season 5 (Confidential Gaming).
 
-**Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. For the live tables, sign in with Google or email and add a little Sepolia ETH to the wallet that creates.
+**Play it live: [odddoor.vercel.app](https://odddoor.vercel.app)** (mirror: [odddoor.5-222-2-40.sslip.io](https://odddoor.5-222-2-40.sslip.io)). Practice mode needs no wallet. For the live tables, sign in with Google or email: the game sends your new wallet free test ETH.
 
 Each round, every player pays 0.001 Sepolia ETH and secretly picks one of five doors. When the timer runs out, the least-picked door that has at least one pick wins, and everyone on it splits the pot. The picks and the five door tallies are encrypted on-chain and stay encrypted for good. The only things ever revealed are the winning door and how many players chose it.
 
@@ -66,9 +66,9 @@ Practice follows the contract's rules, tie-break included. Nothing goes on-chain
 
 ### A live round
 
-You sign in with Google or email ([Web3Auth](https://docs.metamask.com/embedded-wallets/), MetaMask's embedded wallets), which gives you a wallet in the page with no extension. It needs a little Sepolia ETH: 0.001 for the entry plus gas. The app doesn't connect browser wallet extensions: MetaMask's site scanner flags new sites such as this one, so connecting MetaMask showed a phishing warning.
+You sign in with Google or email ([Web3Auth](https://docs.metamask.com/embedded-wallets/), MetaMask's embedded wallets), which gives you a wallet in the page with no extension. It needs a little Sepolia ETH, 0.001 for the entry plus gas, and the game sends a new wallet 0.005 ETH from its [faucet](#the-faucet). The app doesn't connect browser wallet extensions: MetaMask's site scanner flags new sites such as this one, so connecting MetaMask showed a phishing warning.
 
-1. **Enter the vault** and **Sign in** (top right, or the main button once you choose a door). A new wallet starts empty, so the app shows **Add Sepolia ETH to play**, with **Copy wallet address** and a link to a free faucet. You can also send Sepolia ETH from a wallet you already have. Click your address in the top right to copy it at any time; the icon next to it signs you out.
+1. **Enter the vault** and **Sign in** (top right, or the main button once you choose a door). A new wallet starts empty, so the game sends it 0.005 Sepolia ETH (**Sending you test ETH**, about 15 seconds). If the game can't, for example after one top-up that day, the app shows **Add Sepolia ETH to play**, with **Copy wallet address** and a link to Google's free faucet; you can also send Sepolia ETH from a wallet you already have. Click your address in the top right to copy it at any time; the icon next to it signs you out.
 2. **Choose a door**: click or tap it, use its button, or press 1 to 5.
 3. **Seal this door.** The app encrypts your pick in the browser with Zama's SDK and sends it with the 0.001 ETH entry in one `join` transaction. Your door never leaves your device unencrypted. The app also remembers it in this browser, so it can show you your own pick.
 4. **Wait for the close.** The 5-minute timer starts with the round's first entry, and anyone can join until it runs out. If the round is a minute from closing with fewer than 3 players, [house players](#house-players) join to make 3.
@@ -180,7 +180,7 @@ The app keeps your own pick in your browser's local storage so it can show it to
 | `OddDoor.sol` | Holds the pot and the encrypted state: each player's pick, the five door tallies and the result. Runs the game with Zama's `FHE` library. Deployed twice on Sepolia: the vault (5-minute rounds) and the quick match (1-minute rounds) |
 | Zama FHEVM coprocessors | Run the contract's `FHE` operations on the ciphertexts |
 | Zama relayer and KMS | Verify each encrypted pick and return the input proof the contract checks. Decrypt only values the contract has marked publicly decryptable, with signatures the contract verifies. Re-encrypt a player's own pick for **Check my door**, after the player signs a request |
-| Keeper (`scripts/keeper.ts`) | Serves both tables: tops up short rounds with house players, resolves, gets the result decrypted, finalizes, and collects the house's winnings |
+| Keeper (`scripts/keeper.ts`) | Serves both tables: tops up short rounds with house players, resolves, gets the result decrypted, finalizes, and collects the house's winnings. Also runs the [faucet](#the-faucet) that sends signed-in players test ETH |
 | App (`app/`) | Next.js with wagmi and viem, Zama's React SDK for encryption and decryption, and a React Three Fiber vault |
 
 ### A round, step by step
@@ -284,7 +284,8 @@ The limits are 20,000,000 HCU per transaction and 5,000,000 along the longest ch
 2. Calls `resolve` once the timer has run out, or the round is full.
 3. Gets `[winDoor, winCount]` publicly decrypted and calls `finalizeRound`.
 4. Claims winning house shares and takes house refunds from finished rounds.
-5. Keeps a fresh encrypted pick ready for each house player at each table, since encrypting takes about 10 seconds on Sepolia.
+5. Sends free test ETH to players who signed in, from its own wallet ([the faucet](#the-faucet)).
+6. Keeps a fresh encrypted pick ready for each house player at each table, since encrypting takes about 10 seconds on Sepolia.
 
 One process serves both tables, a transaction at a time, because they share the keeper's wallet and the house wallets. Each pass takes the most urgent step first, so a house join never waits behind the other table's reveal. Every transaction tips at least 0.01 gwei: Sepolia's suggested tip can be a few wei, and in the first live quick match a house join with a 2-wei tip waited three blocks.
 
@@ -294,6 +295,16 @@ The keeper is a convenience, not a trusted party. Any player can take every step
 cd contracts
 npx hardhat run ../scripts/keeper.ts --network sepolia
 ```
+
+### The faucet
+
+A wallet from signing in with Google or email starts empty, so the keeper sends it test ETH from the keeper's own wallet ([`scripts/faucet.ts`](scripts/faucet.ts)). As soon as a signed-in player with less than 0.002 ETH opens a live table, the app asks the faucet, which:
+
+1. Checks the player's Web3Auth identity token: an ES256 JWT that Web3Auth signs, with the app's client ID as its audience. The faucet pays the address of the public key in the token, so a token can only fund its own player's wallet.
+2. Queues 0.005 ETH, once per wallet per 24 hours, at most 20 transfers a day in all, and never below 0.003 ETH left in the keeper's wallet for its own transactions.
+3. Sends it from the keeper's loop, between the keeper's own transactions, so the two never compete for the wallet's nonces.
+
+The request asks the player for no signature: the token comes with the sign-in. The keeper is on no public network. The app on its server passes requests to it at `/api/faucet` ([`app/app/api/faucet/route.ts`](app/app/api/faucet/route.ts)), for that copy of the app and the one on Vercel. Keep the keeper's wallet topped up: when it runs low, the keeper's log says so, and players see a link to Google's faucet instead.
 
 ## Run it yourself
 
@@ -348,6 +359,12 @@ In `contracts/.env`, which is gitignored. Never commit keys.
 | `ODDDOOR_ADDRESS` | Keeper | Comma-separated table addresses. Default: the `OddDoor` and `OddDoorQuick` deployment records |
 | `KEEPER_POLL_MS` | Keeper | Poll interval. Default 5000 |
 | `KEEPER_TICK_TIMEOUT_MS` | Keeper | Abandons a pass that gets no answer for this long. Default 120000 |
+| `FAUCET_PORT` | Keeper | Turns the [faucet](#the-faucet) on, serving the app on this port. The server's Compose file sets 8787 |
+| `FAUCET_AMOUNT` | Keeper | ETH sent to each signed-in player. Default 0.005 |
+| `FAUCET_BELOW` | Keeper | Only wallets holding less than this many ETH are paid. Default 0.002 |
+| `FAUCET_DAILY` | Keeper | Transfers per 24 hours, in all. Default 20 |
+| `FAUCET_RESERVE` | Keeper | ETH the faucet always leaves in the keeper's wallet. Default 0.003 |
+| `WEB3AUTH_CLIENT_ID` | Keeper | The audience a faucet request's identity token must have. Default: the app's client ID |
 
 ### The app
 
@@ -355,7 +372,7 @@ In `contracts/.env`, which is gitignored. Never commit keys.
 cd app
 npm ci
 npm run dev        # http://localhost:3000
-npm run build      # production build; every page is static
+npm run build      # production build; every page is static, and /api/faucet is the one server route
 ```
 
 | Variable | Meaning |
@@ -365,6 +382,9 @@ npm run build      # production build; every page is static
 | `NEXT_PUBLIC_SEPOLIA_RPC_URL` | Sepolia RPC endpoint. Default: `https://ethereum-sepolia-rpc.publicnode.com` |
 | `NEXT_PUBLIC_WEB3AUTH_CLIENT_ID` | Client ID of the Web3Auth (MetaMask Embedded Wallets) project behind **Google or email**. Public by design. Default: the project this repo uses. Set it to an empty value to turn sign-in off and offer browser wallet extensions instead |
 | `NEXT_PUBLIC_WEB3AUTH_NETWORK` | That project's environment: `sapphire_devnet` (default) or `sapphire_mainnet` |
+| `NEXT_PUBLIC_FAUCET_URL` | Where the app asks the [faucet](#the-faucet) for test ETH. Default: `/api/faucet` on the server that runs the keeper. Empty turns it off |
+| `FAUCET_UPSTREAM` | Server only: the keeper's faucet, for `/api/faucet` to pass requests to. Unset, the route answers that the faucet doesn't run there |
+| `FAUCET_ORIGINS` | Server only: comma-separated origins allowed to call `/api/faucet`, besides `localhost`. Default: the Vercel and sslip.io addresses |
 
 Sign-in with Google or email works only on domains in the Web3Auth project's allowlist (MetaMask developer dashboard, Project Settings, Domains); `localhost` works on devnet without it. The SDK loads only when a player signs in, or to restore an earlier sign-in.
 
@@ -405,7 +425,7 @@ npx hardhat --network localhost odd:claim --round 0 --signer 3        # the winn
 | refund | Once per player, only for cancelled rounds; carried-in money moves on to the next round |
 | reentrancy | A contract can't re-enter `claim` or `refund` when it is paid |
 
-[CI](.github/workflows/ci.yml) runs on every push, in two jobs: the contracts (formatting, lint, compile, type check, tests) and the app (type check, lint, production build).
+[CI](.github/workflows/ci.yml) runs on every push, in two jobs: the contracts (formatting, lint, compile, type check, tests, and the faucet's tests in `scripts/faucet.test.ts`) and the app (type check, lint, production build).
 
 ## Status
 
@@ -434,7 +454,7 @@ contracts/                         Hardhat project, started from Zama's fhevm-ha
   tasks/OddDoor.ts                 the odd:* command-line tasks
   deployments/sepolia/             both deployment records and the exact compiler input
 app/                               Next.js app
-  app/                             routes: / (lobby, both live tables, practice) and /preview (development only)
+  app/                             routes: / (lobby, both live tables, practice), /api/faucet and /preview (development only)
   components/App.tsx               lobby, menus, rulebook and sound toggle
   components/Game.tsx              a live table: wallet, encryption, reveal, Round chronicle, claims
   components/GameShell.tsx         the arena layout shared by live play and practice
@@ -443,6 +463,7 @@ app/                               Next.js app
   components/DoorScene.tsx         the original 3D scene, kept at /preview/legacy
   lib/                             contract addresses, ABI and settings
 scripts/keeper.ts                  the keeper
+scripts/faucet.ts                  the keeper's faucet: free test ETH for players who sign in, and its tests
 deploy/                            Dockerfile, Compose file and notes for running the app and the keeper on a server
 docs/PLAN.md                       the original design
 reference/door-scene-prototype.html  the first 3D prototype

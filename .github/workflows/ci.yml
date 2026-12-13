@@ -30,6 +30,8 @@ jobs:
       - run: npm run compile
       - run: npm run build:ts
       - run: npm test
+      - name: Faucet tests (scripts/faucet.test.ts)
+        run: node --experimental-strip-types --test ../scripts/faucet.test.ts
 
   app:
     name: App (types, lint, build)

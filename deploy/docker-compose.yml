@@ -4,6 +4,9 @@
 #   but the proxy is on with it. The app needs no internet: the browser talks to Sepolia.
 # - `keeper` drives the rounds at both tables. It reaches Sepolia by a network of its own and is on
 #   no network with the proxy. Its keys are in deploy/keeper.env (chmod 600, never committed).
+# - The keeper's faucet (scripts/faucet.ts) sends free test ETH to players who sign in with Google or
+#   email. Only the app reaches it, as keeper:8787 on `faucet`, a network with no internet and no
+#   other members; the app's /api/faucet passes players' requests to it.
 #
 # Run only one keeper at a time: two would send transactions from the same wallets.
 #
@@ -20,7 +23,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     mem_limit: ${APP_MEMORY:-256m}
     pids_limit: 100
-    networks: [proxy]
+    environment:
+      FAUCET_UPSTREAM: http://keeper:8787/faucet
+    networks: [proxy, faucet]
     healthcheck:
       test:
         [
@@ -41,11 +46,15 @@ services:
     image: ${KEEPER_IMAGE:-odddoor-keeper:latest}
     restart: unless-stopped
     env_file: keeper.env
+    environment:
+      # Turns the faucet on. FAUCET_AMOUNT, FAUCET_BELOW, FAUCET_DAILY and FAUCET_RESERVE can go in
+      # keeper.env (scripts/keeper.ts has the defaults).
+      FAUCET_PORT: "8787"
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     mem_limit: ${KEEPER_MEMORY:-512m}
     pids_limit: 100
-    networks: [default]
+    networks: [default, faucet]
     logging:
       driver: json-file
       options: { max-size: 10m, max-file: "5" }
@@ -54,3 +63,5 @@ networks:
   proxy:
     external: true
     name: ${PROXY_NETWORK:-neighbours}
+  faucet:
+    internal: true

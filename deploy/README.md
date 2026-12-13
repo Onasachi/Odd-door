@@ -1,7 +1,8 @@
 # Running Odd Door on a server
 
 Two containers: the **app** (`next start` on port 3000) and the **keeper** (`scripts/keeper.ts`). A proxy on the
-same server serves the app over HTTPS; the keeper needs no incoming connections at all.
+same server serves the app over HTTPS. Nothing from outside reaches the keeper: only the app does, on a private
+network, to pass players' requests to its faucet.
 
 ## Build
 
@@ -30,8 +31,8 @@ HOUSE_KEYS=0x...,0x...    # the house wallets; empty turns house players off
 # SEPOLIA_RPC_URL=...     # optional, as in contracts/.env
 ```
 
-The other keeper settings (`HOUSE_JOIN_SECS`, `ODDDOOR_ADDRESS`, `KEEPER_POLL_MS`, `KEEPER_TICK_TIMEOUT_MS`) are
-described in the main README. The app is built with the Sepolia addresses in `app/`; set the
+The other keeper settings (`HOUSE_JOIN_SECS`, `ODDDOOR_ADDRESS`, `KEEPER_POLL_MS`, `KEEPER_TICK_TIMEOUT_MS`, and
+the faucet's `FAUCET_AMOUNT`, `FAUCET_BELOW`, `FAUCET_DAILY`, `FAUCET_RESERVE`) are described in the main README. The app is built with the Sepolia addresses in `app/`; set the
 `NEXT_PUBLIC_*` variables at build time to point it elsewhere.
 
 `deploy/docker-compose.yml` puts the app on the external network `neighbours` (override with `PROXY_NETWORK`),
@@ -44,6 +45,17 @@ odddoor.example.com {
 	reverse_proxy odddoor:3000
 }
 ```
+
+### The faucet
+
+The keeper sends free test ETH from its own wallet (the `DEPLOYER_KEY` wallet) to players who sign in with Google
+or email: by default 0.005 ETH, once a day per wallet, only to wallets holding under 0.002 ETH, at most 20 a day,
+and never below 0.003 ETH left for the keeper's own transactions. Keep that wallet topped up; the keeper's log says
+when it runs low. `docker-compose.yml` turns the faucet on (`FAUCET_PORT`) and connects the app to it on the
+private network `faucet` (`FAUCET_UPSTREAM`). To turn it off, remove `FAUCET_PORT`.
+
+The app on this server answers `/api/faucet` for every copy of the app, including one on Vercel. The allowed
+origins are `FAUCET_ORIGINS` on the app (default: the Vercel and sslip.io addresses), plus `localhost`.
 
 ## Start
 

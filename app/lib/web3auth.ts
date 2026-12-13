@@ -15,6 +15,10 @@ const ETH_LOGO = svg(
 );
 
 type StorageItem = { "web3auth.connected": true };
+type Web3AuthProperties = {
+  /** The player's Web3Auth identity token, a signed JWT: it proves to the game's faucet which wallet is theirs. */
+  getIdToken(): Promise<string>;
+};
 
 type Web3AuthParameters = {
   /** The project's client id from the MetaMask developer dashboard (Embedded Wallets). Public by design. */
@@ -92,7 +96,7 @@ export function web3Auth({ clientId, network, rpcUrl }: Web3AuthParameters) {
     attached = undefined;
   }
 
-  return createConnector<EIP1193Provider | undefined, Record<string, unknown>, StorageItem>((config) => ({
+  return createConnector<EIP1193Provider | undefined, Web3AuthProperties, StorageItem>((config) => ({
     id: WEB3AUTH_CONNECTOR_ID,
     name: "Google or email",
     type: "web3auth",
@@ -177,6 +181,14 @@ export function web3Auth({ clientId, network, rpcUrl }: Web3AuthParameters) {
       return Boolean(await this.getProvider());
     },
 
+    async getIdToken() {
+      const web3auth = await load();
+      if (!web3auth.connected) throw new Error("Not signed in");
+      const { idToken } = await web3auth.getAuthTokenInfo();
+      if (!idToken) throw new Error("Web3Auth gave no identity token");
+      return idToken;
+    },
+
     async switchChain({ chainId }) {
       const chain = config.chains.find((option) => option.id === chainId);
       if (!chain) throw new SwitchChainError(new ChainNotConfiguredError());
@@ -204,4 +216,13 @@ export function web3Auth({ clientId, network, rpcUrl }: Web3AuthParameters) {
       await config.storage?.removeItem("web3auth.connected");
     },
   }));
+}
+
+/** The identity token of a player signed in with Google or email (the connector above). */
+export function web3AuthIdToken(connector: unknown): Promise<string> {
+  const signedIn = connector as (Partial<Web3AuthProperties> & { id?: string }) | undefined;
+  if (signedIn?.id !== WEB3AUTH_CONNECTOR_ID || !signedIn.getIdToken) {
+    return Promise.reject(new Error("Not signed in with Google or email"));
+  }
+  return signedIn.getIdToken();
 }

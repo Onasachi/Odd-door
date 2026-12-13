@@ -28,6 +28,15 @@ export const WEB3AUTH_CLIENT_ID = process.env.NEXT_PUBLIC_WEB3AUTH_CLIENT_ID ??
 /** The dashboard project's environment: "sapphire_devnet" or "sapphire_mainnet". */
 export const WEB3AUTH_NETWORK = process.env.NEXT_PUBLIC_WEB3AUTH_NETWORK ?? "sapphire_devnet";
 
+/**
+ * The game's faucet, which sends free test ETH from the keeper's wallet to players who sign in with
+ * Google or email (scripts/faucet.ts). The app on the keeper's server forwards requests to it
+ * (app/app/api/faucet/route.ts), so every copy of the app asks there. Set it to "" to turn it off.
+ */
+export const FAUCET_URL = process.env.NEXT_PUBLIC_FAUCET_URL ?? "https://odddoor.5-222-2-40.sslip.io/api/faucet";
+/** A signed-in wallet holding less than this asks the faucet for test ETH: the keeper's FAUCET_BELOW (0.002 ETH). */
+export const FAUCET_BELOW = 2_000_000_000_000_000n;
+
 export const DOORS = 5;
 export const EXPLORER = "https://sepolia.etherscan.io";
 

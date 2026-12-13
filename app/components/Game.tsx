@@ -6,15 +6,16 @@ import { type Address, type ContractFunctionArgs, type ContractFunctionName, for
 import { sepolia } from "viem/chains";
 import { type Connector, useBalance, useConfig, useConnect, useConnection, useConnectors, useDisconnect, useReadContract, useReadContracts, useSwitchChain } from "wagmi";
 import { readContract, waitForTransactionReceipt, writeContract } from "wagmi/actions";
-import { DOORS, LIVE_TABLES, type LiveTableId, Status } from "@/lib/config";
+import { DOORS, FAUCET_BELOW, LIVE_TABLES, type LiveTableId, Status } from "@/lib/config";
+import { faucetComing, useFaucet } from "@/lib/faucet";
 import { oddDoorAbi } from "@/lib/oddDoorAbi";
-import { WEB3AUTH_CONNECTOR_ID } from "@/lib/web3auth";
+import { WEB3AUTH_CONNECTOR_ID, web3AuthIdToken } from "@/lib/web3auth";
 import { Arena, GameButton, HeaderControl, VAULT_DOORS } from "./GameShell";
 
 const ENTRY = 1_000_000_000_000_000n;
 const POLL_MS = 3000;
-/** Google's Sepolia faucet: free test ETH for anyone with a Google account. */
-const FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
+/** Google's Sepolia faucet: free test ETH for anyone with a Google account, when the game's own faucet can't help. */
+const GOOGLE_FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
 
 type WriteFn = ContractFunctionName<typeof oddDoorAbi, "nonpayable" | "payable">;
 type RoundTuple = readonly [number, bigint, number, bigint, number, number, bigint];
@@ -94,7 +95,7 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const contract = useMemo(() => ({ address: gameAddress, abi: oddDoorAbi, chainId: sepolia.id }) as const, [gameAddress]);
   const quick = table === "quick";
   const wagmi = useConfig();
-  const { address, isConnected, isConnecting, isReconnecting, chainId } = useConnection();
+  const { address, isConnected, isConnecting, isReconnecting, chainId, connector } = useConnection();
   const connectors = useConnectors();
   const connect = useConnect();
   const disconnect = useDisconnect();
@@ -112,10 +113,17 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
   const wallets = useMemo(() => walletOptions(connectors), [connectors]);
   const signIn = wallets.some((wallet) => wallet.id === WEB3AUTH_CONNECTOR_ID);
   const connectLabel = signIn ? "Sign in" : "Connect wallet";
-  const { data: balance } = useBalance({
+  const { data: balance, refetch: refetchBalance } = useBalance({
     address,
     chainId: sepolia.id,
     query: { enabled: !!address, refetchInterval: 15_000 },
+  });
+  // A wallet from signing in with Google or email starts empty: the game's faucet sends it test ETH.
+  const faucet = useFaucet({
+    address,
+    wanted: connector?.id === WEB3AUTH_CONNECTOR_ID && chainId === sepolia.id && !!balance && balance.value < FAUCET_BELOW,
+    idToken: () => web3AuthIdToken(connector),
+    onUpdate: () => void refetchBalance(),
   });
 
   const { data: roundId, isError: roundError, refetch: refetchRound } = useReadContract({
@@ -251,7 +259,7 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     );
   };
 
-  const openFaucet = () => window.open(FAUCET_URL, "_blank", "noopener,noreferrer");
+  const openFaucet = () => window.open(GOOGLE_FAUCET_URL, "_blank", "noopener,noreferrer");
 
   /** One wallet: connect to it. Several: the player chooses, since the first one announced is often not theirs. */
   const connectWallet = () => {
@@ -485,12 +493,24 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
           : `Seal this door for ${eth(ENTRY)} on Sepolia, plus network fees.`;
       primary = walletAction({ label: "Seal this door", onClick: join });
     }
-    // A wallet made by signing in with Google or email starts empty: show how to fund it straight away.
-    if (isConnected && chainId === sepolia.id && address && balance && balance.value < ENTRY) {
-      actionTitle = "Add Sepolia ETH to play";
-      actionDetail = `Your wallet ${short(address)} holds ${eth(balance.value)}. Entry is ${eth(ENTRY)}, plus network fees. Send it test ETH, or get some free.`;
-      primary = { label: copied ? "Address copied" : "Copy wallet address", onClick: copyAddress };
-      secondary = { label: "Get free test ETH", onClick: openFaucet };
+    // A wallet made by signing in with Google or email starts empty: the game's faucet sends it test
+    // ETH. Otherwise, or if the faucet can't, show how to fund it straight away.
+    if (isConnected && chainId === sepolia.id && address && balance) {
+      const gift = faucet?.amount ? `${faucet.amount} ETH` : "free test ETH";
+      if (faucetComing(faucet) && balance.value < FAUCET_BELOW) {
+        const sent = faucet?.status === "sent";
+        actionTitle = sent ? "Test ETH sent" : "Sending you test ETH";
+        actionDetail = sent
+          ? `${gift} is on its way to your wallet ${short(address)}. Your balance updates in a moment.`
+          : `The game is sending ${gift} to your wallet ${short(address)} so you can play. It takes about 15 seconds.`;
+        primary = { label: sent ? "Updating your balance…" : "Test ETH on its way…", disabled: true };
+        secondary = undefined;
+      } else if (balance.value < ENTRY) {
+        actionTitle = "Add Sepolia ETH to play";
+        actionDetail = `${faucet?.message ? `${faucet.message} ` : ""}Your wallet ${short(address)} holds ${eth(balance.value)}. Entry is ${eth(ENTRY)}, plus network fees. Send it test ETH, or get some free.`;
+        primary = { label: copied ? "Address copied" : "Copy wallet address", onClick: copyAddress };
+        secondary = { label: "Get free test ETH", onClick: openFaucet };
+      }
     }
   }
 
