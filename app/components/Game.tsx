@@ -14,6 +14,12 @@ import { Arena, GameButton, HeaderControl, VAULT_DOORS } from "./GameShell";
 
 const ENTRY = 1_000_000_000_000_000n;
 const POLL_MS = 3000;
+/**
+ * The keeper reveals every round by itself, usually within half a minute of the close. Until this many seconds
+ * after the close the app waits for it instead of offering the reveal buttons: a player's reveal sent at the same
+ * moment lands just after the keeper's and reverts. After that, the buttons are the fallback for a missing keeper.
+ */
+const KEEPER_GRACE_S = 90;
 /** Google's Sepolia faucet: free test ETH for anyone with a Google account, when the game's own faucet can't help. */
 const GOOGLE_FAUCET_URL = "https://cloud.google.com/application/web3/faucet/ethereum/sepolia";
 
@@ -71,6 +77,7 @@ function errorText(error: unknown) {
   if (/RoundClosed|RoundFull|RoundNotOpen/.test(message)) return "This round has closed. Watch for the reveal or join the next round.";
   if (/AlreadyJoined/.test(message)) return "This wallet already has a sealed door in this round.";
   if (/insufficient funds/i.test(message)) return "Your wallet needs Sepolia ETH for the entry and network fee.";
+  if (/reverted for an unknown reason/i.test(message)) return "The network turned this transaction down. Check the round and try again.";
   return message.split("\n")[0].slice(0, 180);
 }
 
@@ -302,21 +309,47 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     setConfirmedPick(pick);
   });
 
+  /** Whether round `id` has moved past `status`: another player or the keeper took the step this player tried. */
+  const movedPast = useCallback(async (id: bigint, status: number) => {
+    // A load-balanced RPC can answer from a node a block behind, so look twice before deciding it hasn't.
+    for (let look = 0; look < 2; look++) {
+      if (look) await new Promise((resolve) => setTimeout(resolve, 3000));
+      try {
+        if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== id) return true;
+        const round = toRound(await readContract(wagmi, { ...contract, functionName: "getRound", args: [id] }));
+        if (round && round.status > status) return true;
+      } catch {
+        // Unreadable: treat as not moved on, so the player sees the original error.
+      }
+    }
+    return false;
+  }, [contract, wagmi]);
+
   const reveal = () => run("Opening the chambers…", async () => {
     if (roundId === undefined || !current) return;
-    if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
-    if (current.status === Status.Open) {
-      setBusy("Confirm the reveal in your wallet…");
-      await send({ functionName: "resolve" });
+    let from: number = current.status; // the status this player's next transaction moves the round on from
+    try {
+      if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
+      if (current.status === Status.Open) {
+        setBusy("Confirm the reveal in your wallet…");
+        await send({ functionName: "resolve" });
+      }
+      const after = toRound(await readContract(wagmi, { ...contract, functionName: "getRound", args: [roundId] }));
+      if (after?.status !== Status.Resolving) return;
+      from = Status.Resolving;
+      const handles = await readContract(wagmi, { ...contract, functionName: "resultHandles", args: [roundId] });
+      setBusy("Decrypting the winning door…");
+      const decrypted = await publicDecrypt.mutateAsync([handles[0], handles[1]]);
+      if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
+      setBusy("Confirm the result in your wallet…");
+      await send({ functionName: "finalizeRound", args: [decrypted.abiEncodedClearValues, decrypted.decryptionProof] });
+    } catch (error) {
+      // The keeper reveals every round too. When its transaction lands first, this one reverts, but the round
+      // has moved on, which is all the player wanted: nothing to report.
+      const reverted = /revert/i.test(String((error as { message?: string } | undefined)?.message ?? ""));
+      if (reverted && (await movedPast(roundId, from))) return;
+      throw error;
     }
-    const after = toRound(await readContract(wagmi, { ...contract, functionName: "getRound", args: [roundId] }));
-    if (after?.status !== Status.Resolving) return;
-    const handles = await readContract(wagmi, { ...contract, functionName: "resultHandles", args: [roundId] });
-    setBusy("Decrypting the winning door…");
-    const decrypted = await publicDecrypt.mutateAsync([handles[0], handles[1]]);
-    if (await readContract(wagmi, { ...contract, functionName: "currentRound" }) !== roundId) return;
-    setBusy("Confirm the result in your wallet…");
-    await send({ functionName: "finalizeRound", args: [decrypted.abiEncodedClearValues, decrypted.decryptionProof] });
   });
 
   const checkMyDoor = () => run("Approve private access in your wallet…", async () => {
@@ -459,18 +492,26 @@ export default function Game({ table = "vault", onPractice }: { table?: LiveTabl
     phase = "reveal";
     highlight = joinedCurrent ? sealedDoor ?? null : null;
     const canReveal = current.players >= minPlayers;
+    const resolving = current.status === Status.Resolving;
     title = canReveal ? "The vault is sealed." : "The round has ended.";
     description = canReveal
       ? "All picks are locked. The reveal opens the door with the fewest entries."
       : `The round ended with fewer than ${minPlayers} players. Entries become refundable after it closes.`;
-    actionTitle = current.status === Status.Resolving ? "The reveal has begun" : canReveal ? "Ready to reveal" : "Close the round";
-    actionDetail = canReveal
-      ? "Watch for the reveal or confirm it from your wallet."
-      : "Watch for the round to close or confirm it from your wallet.";
-    primary = walletAction({
-      label: current.status === Status.Resolving ? "Finish reveal" : canReveal ? "Reveal the odd door" : "Close the round",
-      onClick: reveal,
-    });
+    if (now < current.closeTime + KEEPER_GRACE_S) {
+      // The keeper is revealing it: a player's transaction now would only race it.
+      actionTitle = resolving ? "The reveal has begun" : canReveal ? "Revealing the odd door" : "Closing the round";
+      actionDetail = canReveal ? "The winning door opens within a minute." : "The round closes within a minute.";
+      primary = { label: canReveal ? "Revealing…" : "Closing…", disabled: true };
+    } else {
+      actionTitle = resolving ? "The reveal has begun" : canReveal ? "Ready to reveal" : "Close the round";
+      actionDetail = canReveal
+        ? "The reveal is taking longer than usual. You can finish it from your wallet."
+        : "Closing is taking longer than usual. You can close it from your wallet.";
+      primary = walletAction({
+        label: resolving ? "Finish reveal" : canReveal ? "Reveal the odd door" : "Close the round",
+        onClick: reveal,
+      });
+    }
   } else if (joinedCurrent) {
     phase = "seal";
     highlight = sealedDoor ?? null;
